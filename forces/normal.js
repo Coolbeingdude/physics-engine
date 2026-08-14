@@ -10,13 +10,33 @@
  * @param {number} surfaceY - The Y position of the floor
  * @returns {Vector2D} Normal force vector (pushing up)
  */
-function getNormalForce(body, floorY) {
-  const halfH = body.height ? body.height / 2 : (body.radius || 0.2);
-  if (body.pos.y + halfH >= floorY) {
-    const mass = body.mass || 1;
-    const gravity = 9.81;
-    return new Vector2D(0, -mass * gravity);
+function getNormalForce(obj, groundY) {
+  if (!obj || !obj.pos) return new Vector2D(0, 0);
+
+  let bottomY = obj.pos.y;
+
+  if (obj.isBox) {
+    // Account for box rotation angle theta when calculating lowest vertex
+    const angle = obj.angle || 0;
+    const halfW = (obj.width || 0.4) / 2;
+    const halfH = (obj.height || 0.4) / 2;
+    
+    // Projected half-height of a rotated bounding box
+    const rotatedHalfH = Math.abs(halfW * Math.sin(angle)) + Math.abs(halfH * Math.cos(angle));
+    bottomY += rotatedHalfH;
+  } else {
+    // Circle radius
+    const r = obj.radius || 0.2;
+    bottomY += r;
   }
+
+  // 0.05m tolerance threshold to detect resting contact cleanly
+  if (bottomY >= groundY - 0.05) {
+    const g = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
+    const mass = obj.mass || 1;
+    return new Vector2D(0, -mass * g);
+  }
+
   return new Vector2D(0, 0);
 }
 
