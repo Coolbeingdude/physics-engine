@@ -10,23 +10,7 @@ if (typeof Vector2D === 'undefined') {
   };
 }
 
-// Helper Force Getters (Used by main.js visual vector renderers)
-function getGravityForce(obj) {
-  const g = 9.81;
-  const mass = obj ? (obj.mass || 1) : 1;
-  return new Vector2D(0, mass * g);
-}
 
-function getNormalForce(obj, groundY) {
-  if (!obj || !obj.pos) return new Vector2D(0, 0);
-  const halfH = obj.radius || (obj.height ? obj.height / 2 : 0.2);
-  if (obj.pos.y + halfH >= groundY) {
-    const g = 9.81;
-    const mass = obj.mass || 1;
-    return new Vector2D(0, -mass * g);
-  }
-  return new Vector2D(0, 0);
-}
 
 /**
  * Universal Collision Body Extractor
@@ -352,22 +336,48 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
         obj.omega *= 0.995;
       }
 
-      // Ground Collision Plane Solver
-      const halfH = obj.radius || (obj.height ? obj.height / 2 : 0.2);
-      if (ground && obj.pos.y + halfH >= ground.y) {
-        obj.pos.y = ground.y - halfH;
+      // Ground Collision Plane Solver (Handles Rotated Boxes)
+      if (ground && ground.y !== undefined) {
+        let halfH = obj.radius || 0.2;
+        const isBox = typeof obj.width === 'number' && typeof obj.height === 'number';
 
-        if (obj.vel.y > 0) {
-          obj.vel.y = -obj.vel.y * (ground.restitution ?? 0.3);
+        if (isBox) {
+          const angle = obj.angle || 0;
+          const halfW = obj.width / 2;
+          const hH = obj.height / 2;
+          halfH = Math.abs(halfW * Math.sin(angle)) + Math.abs(hH * Math.cos(angle));
         }
 
-        const friction = ground.friction ?? 0.3;
-        obj.vel.x *= (1 - friction);
+        if (obj.pos.y + halfH >= ground.y) {
+          obj.pos.y = ground.y - halfH;
 
-        if (typeof obj.omega === 'number') {
-          const r = obj.radius || halfH;
-          obj.omega += (obj.vel.x / r) * (ground.rollingFriction ?? 0.1);
-          obj.omega *= (1 - friction);
+          if (obj.vel.y > 0) {
+            obj.vel.y = -obj.vel.y * (ground.restitution ?? 0.3);
+            if (Math.abs(obj.vel.y) < 0.05) obj.vel.y = 0;
+          }
+
+          const friction = ground.friction ?? 0.3;
+          obj.vel.x *= (1 - friction);
+
+          // NEW FIX: Apply Ground Counter-Torque & Stabilization specifically for boxes
+          if (isBox && typeof obj.omega === 'number') {
+            const sinAngle = Math.sin(obj.angle || 0);
+            const restoringTorque = -sinAngle * 25.0; // Pushes tilt back towards 0
+            
+            obj.omega += restoringTorque * subDt;
+            obj.omega *= 0.85; // Heavy rotational friction when dragging on ground
+
+            // Snap completely flat when close to horizontal level
+            if (Math.abs(obj.angle) < 0.05) {
+              obj.angle = 0;
+              obj.omega = 0;
+            }
+          } else if (typeof obj.omega === 'number') {
+            // Normal rolling logic for circles/particles
+            const r = obj.radius || halfH;
+            obj.omega += (obj.vel.x / r) * (ground.rollingFriction ?? 0.1);
+            obj.omega *= (1 - friction);
+          }
         }
       }
     }
