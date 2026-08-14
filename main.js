@@ -55,12 +55,15 @@ function getNodePos(node) {
 function gameLoop(currentTime) {
   let dt = (currentTime - lastTime) / 1000;
   lastTime = currentTime;
-  dt = Math.min(dt, 0.05); // Cap frame spike deltas
+  dt = Math.min(dt, 0.05);
 
   // Step physics simulation
   if (typeof stepPhysics === 'function') {
     stepPhysics(dt, ground, particles, springs, strings, boxes, pulleys);
   }
+
+  // ---> ADD THIS LINE HERE <---
+  logStringConnectedObjects(strings, 30); // Logs every 30 frames (~0.5s)
 
   // Draw scene
   render();
@@ -384,4 +387,60 @@ if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', initApp);
 } else {
   initApp();
+}
+
+let frameCounter = 0;
+
+function logStringConnectedObjects(strings, interval = 30) {
+  frameCounter++;
+  if (frameCounter % interval !== 0) return;
+
+  const loggedData = [];
+  const processedBodies = new Set();
+
+  for (let str of strings) {
+    if (!str) continue;
+
+    const nodeA = str.nodeA?.body || str.nodeA;
+    const nodeB = str.nodeB?.body || str.nodeB;
+
+    [nodeA, nodeB].forEach((node, index) => {
+      if (!node || processedBodies.has(node)) return;
+      processedBodies.add(node);
+
+      const pos = node.pos || { x: 0, y: 0 };
+      const vel = node.vel || { x: 0, y: 0 };
+      const force = node.force || { x: 0, y: 0 };
+      const mass = node.mass || 1;
+
+      const accel = {
+        x: force.x / mass,
+        y: force.y / mass
+      };
+      const momentum = {
+        x: mass * vel.x,
+        y: mass * vel.y
+      };
+
+      // Flattened keys ensure values display directly in console.table
+      loggedData.push({
+        id: node.type || `Body_${index}`,
+        'pos.x': Number(pos.x.toFixed(3)),
+        'pos.y': Number(pos.y.toFixed(3)),
+        'vel.x': Number(vel.x.toFixed(3)),
+        'vel.y': Number(vel.y.toFixed(3)),
+        'force.x': Number(force.x.toFixed(2)),
+        'force.y': Number(force.y.toFixed(2)),
+        'accel.x': Number(accel.x.toFixed(2)),
+        'accel.y': Number(accel.y.toFixed(2)),
+        'mom.x': Number(momentum.x.toFixed(2)),
+        'mom.y': Number(momentum.y.toFixed(2)),
+        'anchored': !!node.isAnchored
+      });
+    });
+  }
+
+  if (loggedData.length > 0) {
+    console.table(loggedData);
+  }
 }

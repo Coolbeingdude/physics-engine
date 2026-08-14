@@ -15,27 +15,37 @@
 /**
  * Calculates continuous string tension over a pulley or direct connection
  */
-function getStringTension(posA, posB, velA, velB, totalRestLength, stiffness = 500, damping = 5.0, pulPos = null) {
+/**
+ * Calculates continuous string or pulley-rope tension force with high damping.
+ */
+function getStringTension(posA, posB, velA, velB, totalRestLength, stiffness = 2000, damping = 35, pulPos = null) {
+  if (!posA || !posB) return { f1: new Vector2D(0, 0), f2: new Vector2D(0, 0), tension: 0 };
+
   let currentTotalLength = 0;
   let dirA = { x: 0, y: 0 };
   let dirB = { x: 0, y: 0 };
+  let rateOfChange = 0;
+
+  const vA = velA || { x: 0, y: 0 };
+  const vB = velB || { x: 0, y: 0 };
 
   if (pulPos) {
-    // Segment 1: Body A -> Pulley
     const dx1 = pulPos.x - posA.x;
     const dy1 = pulPos.y - posA.y;
     const len1 = Math.hypot(dx1, dy1) || 0.0001;
     dirA = { x: dx1 / len1, y: dy1 / len1 };
 
-    // Segment 2: Pulley -> Body B
     const dx2 = posB.x - pulPos.x;
     const dy2 = posB.y - pulPos.y;
     const len2 = Math.hypot(dx2, dy2) || 0.0001;
     dirB = { x: -dx2 / len2, y: -dy2 / len2 };
 
     currentTotalLength = len1 + len2;
+
+    const vRel1 = vA.x * dirA.x + vA.y * dirA.y;
+    const vRel2 = vB.x * (-dirB.x) + vB.y * (-dirB.y);
+    rateOfChange = vRel1 + vRel2;
   } else {
-    // Direct String: Body A -> Body B
     const dx = posB.x - posA.x;
     const dy = posB.y - posA.y;
     const len = Math.hypot(dx, dy) || 0.0001;
@@ -43,21 +53,19 @@ function getStringTension(posA, posB, velA, velB, totalRestLength, stiffness = 5
     dirA = { x: dx / len, y: dy / len };
     dirB = { x: -dirA.x, y: -dirA.y };
     currentTotalLength = len;
+
+    const relVx = vB.x - vA.x;
+    const relVy = vB.y - vA.y;
+    rateOfChange = relVx * dirA.x + relVy * dirA.y;
   }
 
-  // Delta L: String only pulls when stretched beyond total rest length
   const deltaL = Math.max(0, currentTotalLength - totalRestLength);
-
-  // Velocity projection along string axes
-  const relVelA = (velA?.x || 0) * dirA.x + (velA?.y || 0) * dirA.y;
-  const relVelB = (velB?.x || 0) * dirB.x + (velB?.y || 0) * dirB.y;
-  const dampingMag = damping * (relVelA + relVelB);
-
-  // Scalar tension magnitude
-  const tensionMag = Math.max(0, stiffness * deltaL + dampingMag);
+  
+  // High stiffness + strong damping to absorb jerky momentum changes
+  const tensionMag = Math.max(0, stiffness * deltaL + damping * rateOfChange);
 
   const f1 = new Vector2D(dirA.x * tensionMag, dirA.y * tensionMag);
-  const f2 = new Vector2D(dirB.x * tensionMag, dirB.y * tensionMag);
+  const f2 = new Vector2D(-dirB.x * tensionMag, -dirB.y * tensionMag);
 
   return { f1, f2, tension: tensionMag };
 }

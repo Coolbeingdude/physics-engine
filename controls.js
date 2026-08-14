@@ -42,11 +42,20 @@ window.setActiveTool = function(toolName) {
   }
 };
 
+// Alias / bridge function to catch calls from main.js gameLoop
+// --- GLOBAL TRAY UI CONNECTOR ---
 window.updateTrayUI = function() {
-  if (typeof renderObjectListPanel === 'function' && window.physicsObjects) {
-    renderObjectListPanel(window.physicsObjects);
+  if (typeof renderObjectListPanel === 'function') {
+    const sceneObjects = {
+      particles: window.particles || (typeof particles !== 'undefined' ? particles : []),
+      boxes:     window.boxes     || (typeof boxes     !== 'undefined' ? boxes     : []),
+      pulleys:   window.pulleys   || (typeof pulleys   !== 'undefined' ? pulleys   : []),
+      springs:   window.springs   || (typeof springs   !== 'undefined' ? springs   : []),
+      strings:   window.strings   || (typeof strings   !== 'undefined' ? strings   : [])
+    };
+    renderObjectListPanel(sceneObjects);
   }
-}
+};
 
 function removeObjectAt(mouseMeters, particles, springs, strings, boxes = [], pulleys = []) {
   const groups = [

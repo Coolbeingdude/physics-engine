@@ -255,6 +255,10 @@ function resolveCollision(objA, objB) {
  * Master Physics Sub-stepping Integrator
  * Called automatically every frame by main.js
  */
+/**
+ * Master Physics Sub-stepping Integrator
+ * Called automatically every frame by main.js
+ */
 function stepPhysics(dt, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
   const subSteps = 8;
   const subDt = dt / subSteps;
@@ -314,6 +318,105 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       }
     }
 
+    // --- 2.5 SOLVE STRING & PULLEY ROPE TENSION FORCES ---
+    for (let str of strings) {
+      if (!str) continue;
+      const nodeA = str.nodeA?.body || str.nodeA;
+      const nodeB = str.nodeB?.body || str.nodeB;
+      const posA = nodeA?.pos || nodeA;
+      const posB = nodeB?.pos || nodeB;
+      if (!posA || !posB) continue;
+
+      const velA = nodeA.vel || { x: 0, y: 0 };
+      const velB = nodeB.vel || { x: 0, y: 0 };
+      const restLen = str.length || str.restLength || 2.0;
+      const stiffness = str.stiffness || 800;
+      const damping = str.damping || 10;
+      
+      const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
+      const pulPos = pulley ? (pulley.pos || pulley) : null;
+
+      if (typeof getStringTension === 'function') {
+        const tensionResult = getStringTension(posA, posB, velA, velB, restLen, stiffness, damping, pulPos);
+
+        if (nodeA && !nodeA.isAnchored && !nodeA.isDragging && nodeA.force) {
+          nodeA.force.x += tensionResult.f1.x;
+          nodeA.force.y += tensionResult.f1.y;
+        }
+        if (nodeB && !nodeB.isAnchored && !nodeB.isDragging && nodeB.force) {
+          nodeB.force.x += tensionResult.f2.x;
+          nodeB.force.y += tensionResult.f2.y;
+        }
+      }
+    }
+    // --- 2.7 IDEAL STRING POSITION CORRECTION & SAFETY CLAMP ---
+    for (let str of strings) {
+      if (!str) continue;
+      const nodeA = str.nodeA?.body || str.nodeA;
+      const nodeB = str.nodeB?.body || str.nodeB;
+      const posA = nodeA?.pos;
+      const posB = nodeB?.pos;
+      if (!posA || !posB) continue;
+
+      const restLen = str.length || str.restLength || 2.0;
+      const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
+      const pulPos = pulley ? (pulley.pos || pulley) : null;
+
+      if (!pulPos) {
+        const dx = posB.x - posA.x;
+        const dy = posB.y - posA.y;
+        const currentLen = Math.hypot(dx, dy) || 0.0001;
+
+        if (currentLen > restLen) {
+          const error = currentLen - restLen;
+          const nx = dx / currentLen;
+          const ny = dy / currentLen;
+
+          const invMassA = (!nodeA.isAnchored && !nodeA.isDragging) ? (1 / (nodeA.mass || 1)) : 0;
+          const invMassB = (!nodeB.isAnchored && !nodeB.isDragging) ? (1 / (nodeB.mass || 1)) : 0;
+          const totalInvMass = invMassA + invMassB;
+
+          if (totalInvMass > 0) {
+            if (invMassA > 0) {
+              const oldX = posA.x;
+              const oldY = posA.y;
+              posA.x += nx * error * (invMassA / totalInvMass);
+              posA.y += ny * error * (invMassA / totalInvMass);
+              
+              // Sync velocity to position change so it doesn't cause an energy spike
+              if (nodeA.vel) {
+                nodeA.vel.x += (posA.x - oldX) / subDt;
+                nodeA.vel.y += (posA.y - oldY) / subDt;
+              }
+            }
+            if (invMassB > 0) {
+              const oldX = posB.x;
+              const oldY = posB.y;
+              posB.x -= nx * error * (invMassB / totalInvMass);
+              posB.y -= ny * error * (invMassB / totalInvMass);
+              
+              // Sync velocity to position change
+              if (nodeB.vel) {
+                nodeB.vel.x += (posB.x - oldX) / subDt;
+                nodeB.vel.y += (posB.y - oldY) / subDt;
+              }
+            }
+          }
+        }
+      }
+
+      // Hard safety guard: Clamp maximum velocities to prevent runaway explosions
+      [nodeA, nodeB].forEach(node => {
+        if (node && node.vel) {
+          const maxSpeed = 40.0;
+          const speed = Math.hypot(node.vel.x, node.vel.y);
+          if (speed > maxSpeed) {
+            node.vel.x = (node.vel.x / speed) * maxSpeed;
+            node.vel.y = (node.vel.y / speed) * maxSpeed;
+          }
+        }
+      });
+    }
     // 3. Euler Integration & Ground Collision
     for (let obj of allDynamic) {
       if (!obj || obj.isAnchored || obj.isDragging) continue;
@@ -322,21 +425,18 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       const ax = obj.force.x / m;
       const ay = obj.force.y / m;
 
-      // Velocity & Position updates
       obj.vel.x += ax * subDt;
       obj.vel.y += ay * subDt;
 
       obj.pos.x += obj.vel.x * subDt;
       obj.pos.y += obj.vel.y * subDt;
 
-      // Angular rotation updates
       if (typeof obj.omega === 'number') {
         if (typeof obj.angle !== 'number') obj.angle = 0;
         obj.angle += obj.omega * subDt;
         obj.omega *= 0.995;
       }
 
-      // Ground Collision Plane Solver (Handles Rotated Boxes)
       if (ground && ground.y !== undefined) {
         let halfH = obj.radius || 0.2;
         const isBox = typeof obj.width === 'number' && typeof obj.height === 'number';
@@ -359,21 +459,18 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
           const friction = ground.friction ?? 0.3;
           obj.vel.x *= (1 - friction);
 
-          // NEW FIX: Apply Ground Counter-Torque & Stabilization specifically for boxes
           if (isBox && typeof obj.omega === 'number') {
             const sinAngle = Math.sin(obj.angle || 0);
-            const restoringTorque = -sinAngle * 25.0; // Pushes tilt back towards 0
+            const restoringTorque = -sinAngle * 25.0; 
             
             obj.omega += restoringTorque * subDt;
-            obj.omega *= 0.85; // Heavy rotational friction when dragging on ground
+            obj.omega *= 0.85;
 
-            // Snap completely flat when close to horizontal level
             if (Math.abs(obj.angle) < 0.05) {
               obj.angle = 0;
               obj.omega = 0;
             }
           } else if (typeof obj.omega === 'number') {
-            // Normal rolling logic for circles/particles
             const r = obj.radius || halfH;
             obj.omega += (obj.vel.x / r) * (ground.rollingFriction ?? 0.1);
             obj.omega *= (1 - friction);
