@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>2D Physics Engine</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #111;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Top Control Bar */
+        #ui-container {
+            display: flex;
+            gap: 20px;
+            background: #222;
+            padding: 16px 28px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            align-items: center;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.6);
+            flex-wrap: wrap;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        label { margin-bottom: 6px; color: #ddd; }
+        input[type="range"], select { cursor: pointer; accent-color: #00adb5; }
+        select {
+            background: #333;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        button {
+            padding: 10px 18px;
+            background: #ff4757;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s ease, transform 0.1s ease;
+        }
+        button:hover { background: #e84118; }
+
+        /* Layout Container for Canvas & Side Panel */
+        #workspace {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+        }
+
+        canvas {
+            border: 2px solid #333;
+            border-radius: 6px;
+            background: #1e1e1e;
+            cursor: grab;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+        canvas:active { cursor: grabbing; }
+
+        /* Right Sidebar Container */
+        #sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            width: 320px;
+        }
+
+        /* Object Placement Toolbar */
+        .toolbar-panel {
+            background: #222;
+            border: 2px solid #333;
+            border-radius: 6px;
+            padding: 16px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+        .toolbar-panel h3 {
+            margin: 0 0 12px 0;
+            color: #00adb5;
+            font-size: 15px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #444;
+            padding-bottom: 6px;
+        }
+        .toolbar-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .tool-btn {
+            background: #2a2a2a;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 10px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+        .tool-btn:hover {
+            background: #00adb5;
+            border-color: #00d2d3;
+            color: #fff;
+            transform: translateY(-2px);
+        }
+        .tool-btn:active {
+            transform: translateY(0);
+        }
+        .full-width-btn {
+            grid-column: span 2;
+            margin-top: 2px;
+        }
+
+        /* Side Object Tray Panel */
+        #object-list-panel {
+            height: 440px;
+            background: #222;
+            border: 2px solid #333;
+            border-radius: 6px;
+            padding: 16px;
+            overflow-y: auto;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            font-size: 13px;
+        }
+        #object-list-panel h3 {
+            margin-top: 0;
+            color: #00adb5;
+            border-bottom: 1px solid #444;
+            padding-bottom: 8px;
+            font-size: 15px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .object-card {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 10px;
+            margin-bottom: 10px;
+            transition: border-color 0.2s, background 0.2s;
+        }
+        .object-card:hover {
+            border-color: #555;
+            background: #222;
+        }
+        .object-card-header {
+            font-weight: bold;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .object-card.particle .object-card-header { color: #00adb5; }
+        .object-card.box .object-card-header { color: #a55eea; }
+        .object-card.anchor .object-card-header { color: #feca57; }
+        .object-card.spring .object-card-header { color: #ff6b6b; }
+        .object-card.string .object-card-header { color: #1dd1a1; }
+        .object-card.pulley .object-card-header { color: #fbc531; }
+
+        .object-prop {
+            color: #bbb;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 4px 0;
+        }
+        .object-prop span {
+            color: #fff;
+            font-family: monospace;
+        }
+
+        /* Editable Inline Inputs in Side Tray */
+        .inline-input {
+            width: 60px;
+            background: #111;
+            color: #00adb5;
+            border: 1px solid #444;
+            border-radius: 4px;
+            padding: 2px 4px;
+            font-family: monospace;
+            font-size: 12px;
+            text-align: right;
+        }
+        .inline-input:focus {
+            border-color: #00adb5;
+            outline: none;
+            background: #000;
+        }
+
+        /* Anchor Checkbox Styling */
+        .anchor-toggle-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #e74c3c;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .anchor-toggle-label input {
+            accent-color: #e74c3c;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div class="control-group">
+            <label>Primary Tools:</label>
+            <div style="display: flex; gap: 8px;">
+                <button id="btn-interact" class="tool-btn">🖐 Interact</button>
+                <button id="btn-edit" class="tool-btn">⚙️ Edit</button>
+                <button id="btn-remove" class="tool-btn">🗑️ Delete</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label for="force-slider">Applied Force: <span id="force-val">15</span> N</label>
+            <input type="range" id="force-slider" min="5" max="100" step="5" value="15">
+        </div>
+
+        <div class="control-group">
+            <label for="gravity-slider">Gravity (g): <span id="gravity-val">9.8</span> m/s²</label>
+            <input type="range" id="gravity-slider" min="0" max="30" step="0.5" value="9.8">
+        </div>
+
+        <div class="control-group">
+            <label for="mass-slider">Mass (m): <span id="mass-val">2.0</span> kg</label>
+            <input type="range" id="mass-slider" min="0.5" max="10" step="0.5" value="2.0">
+        </div>
+
+        <div class="control-group">
+            <label for="stiffness-slider">Stiffness (k): <span id="stiffness-val">50</span> N/m</label>
+            <input type="range" id="stiffness-slider" min="10" max="300" step="10" value="50">
+        </div>
+
+        <button id="reset-btn">Clear All</button>
+    </div>
+
+    <div id="inspector-modal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); background:#2a2a2a; color:#fff; padding:24px; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,0.8); z-index:1000; min-width:300px; border:1px solid #444;">
+        <h3 id="inspector-title" style="margin-top:0; color:#00adb5; font-size:18px;">Edit Object</h3>
+        
+        <div id="inspector-fields" style="display:flex; flex-direction:column; gap:12px; max-height:360px; overflow-y:auto; padding-right:4px;"></div>
+        
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:20px; border-top:1px solid #444; padding-top:14px;">
+            <button id="inspector-close-btn" style="background:#555;">Cancel</button>
+            <button id="inspector-save-btn" style="background:#00adb5;">Save</button>
+        </div>
+    </div>
+
+    <div id="workspace">
+        <canvas id="canvas" width="800" height="600"></canvas>
+
+        <div id="sidebar">
+            <div id="placement-toolbar" class="toolbar-panel">
+                <h3>Add Objects</h3>
+                <div class="toolbar-grid">
+                    <button id="btn-add-particle" class="tool-btn">🔵 Particle</button>
+                    <button id="btn-add-box" class="tool-btn">📦 Box</button>
+                    <button id="btn-add-anchor" class="tool-btn">📌 Anchor Pin</button>
+                    <button id="btn-add-pulley" class="tool-btn">⚙️ Pulley</button>
+                    <button id="btn-connect-spring" class="tool-btn">🌀 Connect Spring</button>
+                    <button id="btn-connect-string" class="tool-btn">🧵 Connect String</button>
+                </div>
+            </div>
+
+            <div id="object-list-panel">
+                <h3>Active Scene Objects</h3>
+                <div id="object-list-content"></div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="vectors.js"></script>
+    <script src="utils.js"></script>
+
+    <script src="objects/particle.js"></script>
+    <script src="objects/box.js"></script>
+    <script src="objects/pulley.js"></script>
+
+    <script src="forces/gravity.js"></script>
+    <script src="forces/normal.js"></script>
+    <script src="forces/applied.js"></script>
+    <script src="forces/spring.js"></script>
+    <script src="forces/tension.js"></script>
+
+    <script src="trayUI.js"></script>
+    <script src="inspector.js"></script>
+
+    <script src="solver.js"></script>
+    <script src="physics.js"></script>
+
+    <script src="controls.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>

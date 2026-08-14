@@ -1,0 +1,383 @@
+// --- physics.js ---
+
+// Vector2D Fallback Guard
+if (typeof Vector2D === 'undefined') {
+  window.Vector2D = class Vector2D {
+    constructor(x = 0, y = 0) {
+      this.x = x;
+      this.y = y;
+    }
+  };
+}
+
+// Helper Force Getters (Used by main.js visual vector renderers)
+function getGravityForce(obj) {
+  const g = 9.81;
+  const mass = obj ? (obj.mass || 1) : 1;
+  return new Vector2D(0, mass * g);
+}
+
+function getNormalForce(obj, groundY) {
+  if (!obj || !obj.pos) return new Vector2D(0, 0);
+  const halfH = obj.radius || (obj.height ? obj.height / 2 : 0.2);
+  if (obj.pos.y + halfH >= groundY) {
+    const g = 9.81;
+    const mass = obj.mass || 1;
+    return new Vector2D(0, -mass * g);
+  }
+  return new Vector2D(0, 0);
+}
+
+/**
+ * Universal Collision Body Extractor
+ * Normalizes properties for both circles and boxes, including moment of inertia.
+ */
+function getCollisionBody(obj) {
+  if (!obj || obj.collides === false) return null;
+  if (!obj.pos || typeof obj.pos.x !== 'number' || typeof obj.pos.y !== 'number') return null;
+
+  const isBox = typeof obj.width === 'number' && typeof obj.height === 'number';
+  const radius = isBox ? Math.max(obj.width, obj.height) / 2 : (obj.radius || 0.2);
+  
+  const canMove = !obj.isDragging && !obj.isAnchored;
+  const mass = obj.mass || 1;
+  const invMass = canMove ? 1 / mass : 0;
+
+  if (!obj.vel || typeof obj.vel.x !== 'number') obj.vel = { x: 0, y: 0 };
+  if (typeof obj.angle !== 'number') obj.angle = 0;
+  if (typeof obj.omega !== 'number') obj.omega = 0;
+
+  // Moment of Inertia (I) calculation
+  let inertia = obj.inertia;
+  if (!inertia) {
+    if (isBox) {
+      inertia = (1 / 12) * mass * (obj.width * obj.width + obj.height * obj.height);
+    } else {
+      inertia = 0.5 * mass * (radius * radius); // Solid disk
+    }
+  }
+  const invInertia = (canMove && inertia > 0) ? 1 / inertia : 0;
+
+  return {
+    raw: obj,
+    pos: obj.pos,
+    vel: obj.vel,
+    angle: obj.angle,
+    omega: obj.omega,
+    isBox: isBox,
+    width: obj.width || 0,
+    height: obj.height || 0,
+    radius: radius,
+    mass: mass,
+    invMass: invMass,
+    inertia: inertia,
+    invInertia: invInertia,
+    canMove: canMove
+  };
+}
+
+/**
+ * Universal Collision Resolver (AABB, Circle-Box, Circle-Circle)
+ * Resolves overlap, applies directional normal impulses, and converts friction into rolling torque.
+ */
+function resolveCollision(objA, objB) {
+  try {
+    const b1 = getCollisionBody(objA);
+    const b2 = getCollisionBody(objB);
+
+    if (!b1 || !b2 || (b1.invMass === 0 && b2.invMass === 0)) return;
+    if (b1.pos === b2.pos) return;
+
+    let overlap = 0, nx = 0, ny = 0;
+    let contactX = 0, contactY = 0;
+
+    // --- CASE 1: Box vs Box (AABB) ---
+    if (b1.isBox && b2.isBox) {
+      const dx = b2.pos.x - b1.pos.x;
+      const dy = b2.pos.y - b1.pos.y;
+      const overlapX = (b1.width / 2 + b2.width / 2) - Math.abs(dx);
+      const overlapY = (b1.height / 2 + b2.height / 2) - Math.abs(dy);
+
+      if (overlapX > 0 && overlapY > 0) {
+        if (overlapX < overlapY) {
+          overlap = overlapX;
+          nx = dx > 0 ? 1 : -1;
+          ny = 0;
+        } else {
+          overlap = overlapY;
+          nx = 0;
+          ny = dy > 0 ? 1 : -1;
+        }
+        contactX = b1.pos.x + nx * (b1.width / 2);
+        contactY = b1.pos.y + ny * (b1.height / 2);
+      } else {
+        return;
+      }
+    } 
+    // --- CASE 2: Circle vs Box ---
+    else if (b1.isBox || b2.isBox) {
+      const box = b1.isBox ? b1 : b2;
+      const circ = b1.isBox ? b2 : b1;
+
+      const halfW = box.width / 2;
+      const halfH = box.height / 2;
+      
+      contactX = Math.max(box.pos.x - halfW, Math.min(circ.pos.x, box.pos.x + halfW));
+      contactY = Math.max(box.pos.y - halfH, Math.min(circ.pos.y, box.pos.y + halfH));
+
+      const dxCart = circ.pos.x - contactX;
+      const dyCart = circ.pos.y - contactY;
+      const distSq = dxCart * dxCart + dyCart * dyCart;
+
+      if (distSq < circ.radius * circ.radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist === 0) {
+          overlap = circ.radius;
+          nx = b1.isBox ? 1 : -1; 
+          ny = 0;
+        } else {
+          overlap = circ.radius - dist;
+          if (b1.isBox) {
+            nx = dxCart / dist;
+            ny = dyCart / dist;
+          } else {
+            nx = -dxCart / dist;
+            ny = -dyCart / dist;
+          }
+        }
+      } else {
+        return;
+      }
+    } 
+    // --- CASE 3: Circle vs Circle ---
+    else {
+      const dx = b2.pos.x - b1.pos.x;
+      const dy = b2.pos.y - b1.pos.y;
+      const distSq = dx * dx + dy * dy;
+      const minDist = b1.radius + b2.radius;
+
+      if (distSq < minDist * minDist && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        overlap = minDist - dist;
+        nx = dx / dist;
+        ny = dy / dist;
+        contactX = b1.pos.x + nx * b1.radius;
+        contactY = b1.pos.y + ny * b1.radius;
+      } else {
+        return;
+      }
+    }
+
+    const sumInvM = b1.invMass + b2.invMass;
+    if (sumInvM === 0) return;
+
+    // --- POSITIONAL CORRECTION ---
+    const percent = 0.8; 
+    const slop = 0.01;
+    const correctionMagnitude = Math.max(overlap - slop, 0) / sumInvM * percent;
+
+    if (b1.canMove) {
+      b1.pos.x -= nx * correctionMagnitude * b1.invMass;
+      b1.pos.y -= ny * correctionMagnitude * b1.invMass;
+    }
+    if (b2.canMove) {
+      b2.pos.x += nx * correctionMagnitude * b2.invMass;
+      b2.pos.y += ny * correctionMagnitude * b2.invMass;
+    }
+
+    // --- RELATIVE VELOCITY AT CONTACT POINT (LINEAR + ROTATIONAL) ---
+    const r1x = contactX - b1.pos.x;
+    const r1y = contactY - b1.pos.y;
+    const r2x = contactX - b2.pos.x;
+    const r2y = contactY - b2.pos.y;
+
+    const v1x = b1.vel.x - b1.omega * r1y;
+    const v1y = b1.vel.y + b1.omega * r1x;
+    const v2x = b2.vel.x - b2.omega * r2y;
+    const v2y = b2.vel.y + b2.omega * r2x;
+
+    const relVelX = v2x - v1x;
+    const relVelY = v2y - v1y;
+    const normalVel = relVelX * nx + relVelY * ny;
+
+    if (normalVel < 0) {
+      const restitution = 0.05;
+
+      const r1xN = r1x * ny - r1y * nx;
+      const r2xN = r2x * ny - r2y * nx;
+
+      const normalDenominator = sumInvM + (r1xN * r1xN * b1.invInertia) + (r2xN * r2xN * b2.invInertia);
+      const impulseScalar = -(1 + restitution) * normalVel / normalDenominator;
+
+      // Apply Normal Impulse
+      if (b1.canMove) {
+        b1.vel.x -= nx * impulseScalar * b1.invMass;
+        b1.vel.y -= ny * impulseScalar * b1.invMass;
+        b1.omega -= r1xN * impulseScalar * b1.invInertia;
+      }
+      if (b2.canMove) {
+        b2.vel.x += nx * impulseScalar * b2.invMass;
+        b2.vel.y += ny * impulseScalar * b2.invMass;
+        b2.omega += r2xN * impulseScalar * b2.invInertia;
+      }
+
+      // --- TANGENTIAL FRICTION & ROLLING IMPULSE ---
+      const tangentX = -ny;
+      const tangentY = nx;
+      const tangentVel = relVelX * tangentX + relVelY * tangentY;
+
+      const f1 = typeof b1.raw?.friction === 'number' ? b1.raw.friction : 0.4;
+      const f2 = typeof b2.raw?.friction === 'number' ? b2.raw.friction : 0.4;
+      const friction = Math.sqrt(f1 * f2);
+
+      const r1xT = r1x * tangentY - r1y * tangentX;
+      const r2xT = r2x * tangentY - r2y * tangentX;
+
+      const tangentDenominator = sumInvM + (r1xT * r1xT * b1.invInertia) + (r2xT * r2xT * b2.invInertia);
+
+      let tangentImpulse = -tangentVel / tangentDenominator;
+      const maxTangentImpulse = impulseScalar * friction;
+      tangentImpulse = Math.max(-maxTangentImpulse, Math.min(tangentImpulse, maxTangentImpulse));
+
+      // Apply Tangential Impulse
+      if (b1.canMove) {
+        b1.vel.x -= tangentX * tangentImpulse * b1.invMass;
+        b1.vel.y -= tangentY * tangentImpulse * b1.invMass;
+        b1.omega -= r1xT * tangentImpulse * b1.invInertia;
+      }
+      if (b2.canMove) {
+        b2.vel.x += tangentX * tangentImpulse * b2.invMass;
+        b2.vel.y += tangentY * tangentImpulse * b2.invMass;
+        b2.omega += r2xT * tangentImpulse * b2.invInertia;
+      }
+    }
+
+    // Write-back updated states
+    if (b1.raw) {
+      b1.raw.vel = b1.vel;
+      b1.raw.omega = b1.omega;
+    }
+    if (b2.raw) {
+      b2.raw.vel = b2.vel;
+      b2.raw.omega = b2.omega;
+    }
+
+  } catch (err) {
+    console.error("Collision error caught safely:", err);
+  }
+}
+
+/**
+ * Master Physics Sub-stepping Integrator
+ * Called automatically every frame by main.js
+ */
+function stepPhysics(dt, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
+  const subSteps = 8;
+  const subDt = dt / subSteps;
+  const gravityAcc = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
+
+  for (let s = 0; s < subSteps; s++) {
+    const allDynamic = [...particles, ...boxes];
+
+    // 1. Reset Forces & Apply Gravity Acceleration
+    for (let obj of allDynamic) {
+      if (!obj) continue;
+      if (!obj.vel) obj.vel = { x: 0, y: 0 };
+      if (!obj.force) obj.force = { x: 0, y: 0 };
+
+      obj.force.x = 0;
+      obj.force.y = 0;
+
+      if (obj.isAnchored || obj.isDragging) continue;
+
+      const m = obj.mass || 1;
+      obj.force.y += m * gravityAcc;
+    }
+
+    // 2. Solve Spring Hooke's Law Forces
+    for (let sp of springs) {
+      if (!sp) continue;
+      const nodeA = sp.nodeA?.body || sp.nodeA;
+      const nodeB = sp.nodeB?.body || sp.nodeB;
+      if (!nodeA?.pos || !nodeB?.pos) continue;
+
+      const dx = nodeB.pos.x - nodeA.pos.x;
+      const dy = nodeB.pos.y - nodeA.pos.y;
+      const dist = Math.hypot(dx, dy) || 0.0001;
+
+      const restLength = sp.restLength || 1.5;
+      const k = sp.k || 50;
+      const damping = sp.damping || 2;
+
+      const delta = dist - restLength;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      const velA = nodeA.vel || { x: 0, y: 0 };
+      const velB = nodeB.vel || { x: 0, y: 0 };
+      const relVelX = velB.x - velA.x;
+      const relVelY = velB.y - velA.y;
+
+      const springForceMag = (k * delta) + ((relVelX * nx + relVelY * ny) * damping);
+
+      if (!nodeA.isAnchored && !nodeA.isDragging && nodeA.force) {
+        nodeA.force.x += nx * springForceMag;
+        nodeA.force.y += ny * springForceMag;
+      }
+      if (!nodeB.isAnchored && !nodeB.isDragging && nodeB.force) {
+        nodeB.force.x -= nx * springForceMag;
+        nodeB.force.y -= ny * springForceMag;
+      }
+    }
+
+    // 3. Euler Integration & Ground Collision
+    for (let obj of allDynamic) {
+      if (!obj || obj.isAnchored || obj.isDragging) continue;
+
+      const m = obj.mass || 1;
+      const ax = obj.force.x / m;
+      const ay = obj.force.y / m;
+
+      // Velocity & Position updates
+      obj.vel.x += ax * subDt;
+      obj.vel.y += ay * subDt;
+
+      obj.pos.x += obj.vel.x * subDt;
+      obj.pos.y += obj.vel.y * subDt;
+
+      // Angular rotation updates
+      if (typeof obj.omega === 'number') {
+        if (typeof obj.angle !== 'number') obj.angle = 0;
+        obj.angle += obj.omega * subDt;
+        obj.omega *= 0.995;
+      }
+
+      // Ground Collision Plane Solver
+      const halfH = obj.radius || (obj.height ? obj.height / 2 : 0.2);
+      if (ground && obj.pos.y + halfH >= ground.y) {
+        obj.pos.y = ground.y - halfH;
+
+        if (obj.vel.y > 0) {
+          obj.vel.y = -obj.vel.y * (ground.restitution ?? 0.3);
+        }
+
+        const friction = ground.friction ?? 0.3;
+        obj.vel.x *= (1 - friction);
+
+        if (typeof obj.omega === 'number') {
+          const r = obj.radius || halfH;
+          obj.omega += (obj.vel.x / r) * (ground.rollingFriction ?? 0.1);
+          obj.omega *= (1 - friction);
+        }
+      }
+    }
+
+    // 4. Multi-body Pairwise Object Collisions
+    const allColliders = [...particles, ...boxes, ...pulleys].filter(Boolean);
+    for (let i = 0; i < allColliders.length; i++) {
+      for (let j = i + 1; j < allColliders.length; j++) {
+        resolveCollision(allColliders[i], allColliders[j]);
+      }
+    }
+  }
+}

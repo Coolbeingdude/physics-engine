@@ -1,0 +1,387 @@
+// main.js - Engine Core Controller & Blueprint Renderer
+
+let canvas, ctx;
+const PPM = 100; // 100 pixels = 1 meter
+
+// Scene Data Collections
+let ground;
+const particles = [];
+const springs = [];
+const strings = [];
+const boxes = [];
+const pulleys = [];
+
+let lastTime = performance.now();
+
+// --- 1. INITIALIZATION ---
+function initApp() {
+  canvas = document.getElementById('canvas');
+  if (!canvas) return console.error("Canvas element not found!");
+  
+  ctx = canvas.getContext('2d');
+
+  // Define floor position in meters (0.5m above canvas bottom)
+  const floorYMeters = (canvas.height / PPM) - 0.5;
+  ground = {
+    y: floorYMeters,
+    restitution: 0.4,
+    friction: 0.3,
+    rollingFriction: 0.1,
+    color: '#38bdf8'
+  };
+
+  // Attach control UI and mouse handlers
+  if (typeof setupControls === 'function') {
+    setupControls(canvas, ground, particles, springs, strings, boxes, pulleys);
+  } else {
+    console.warn("setupControls function missing. Check script loading order.");
+  }
+
+  lastTime = performance.now();
+  requestAnimationFrame(gameLoop);
+}
+
+// --- 2. POSITION RESOLVER HELPER ---
+function getNodePos(node) {
+  if (!node) return null;
+  if (node.pos instanceof Vector2D) return node.pos; 
+  if (node.body && node.body.pos instanceof Vector2D) return node.body.pos;
+  if (node.pos && typeof node.pos.x === 'number') return node.pos;
+  if (typeof node.x === 'number' && typeof node.y === 'number') return node;
+  return null;
+}
+
+// --- 3. MAIN ANIMATION & PHYSICS LOOP ---
+function gameLoop(currentTime) {
+  let dt = (currentTime - lastTime) / 1000;
+  lastTime = currentTime;
+  dt = Math.min(dt, 0.05); // Cap frame spike deltas
+
+  // Step physics simulation
+  if (typeof stepPhysics === 'function') {
+    stepPhysics(dt, ground, particles, springs, strings, boxes, pulleys);
+  }
+
+  // Draw scene
+  render();
+
+  // Update UI side panel readouts
+  if (typeof updateTrayValues === 'function') {
+    updateTrayValues(particles, boxes, pulleys, springs, strings);
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// --- 4. RENDER ROUTINE ---
+function render() {
+  // A. Dark Canvas & Blueprint Grid
+  ctx.fillStyle = '#121417';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#1e242c';
+  ctx.lineWidth = 1;
+  const gridSize = 0.5 * PPM; // 0.5m grid
+  for (let x = 0; x < canvas.width; x += gridSize) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += gridSize) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  // B. Ground Plane
+  const groundYPx = ground.y * PPM;
+  ctx.fillStyle = '#1a202c';
+  ctx.fillRect(0, groundYPx, canvas.width, canvas.height - groundYPx);
+  
+  ctx.strokeStyle = ground.color || '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, groundYPx);
+  ctx.lineTo(canvas.width, groundYPx);
+  ctx.stroke();
+
+  // Anchor Marker Helper
+  const drawAnchorPin = (x, y) => {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+
+  // C. Render Strings
+  for (let str of strings) {
+    if (!str) continue;
+    const posA = getNodePos(str.nodeA);
+    const posB = getNodePos(str.nodeB);
+    if (!posA || !posB) continue;
+
+    const pulleyList = Array.isArray(str.pulleys)
+      ? str.pulleys.filter(p => p && (p.pos || typeof p.x === 'number'))
+      : (str.pulley ? [str.pulley] : []);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(posA.x * PPM, posA.y * PPM);
+
+    for (let pul of pulleyList) {
+      const pPos = pul.pos || pul;
+      ctx.lineTo(pPos.x * PPM, pPos.y * PPM);
+    }
+
+    ctx.lineTo(posB.x * PPM, posB.y * PPM);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // D. Render Springs
+  for (let sp of springs) {
+    if (!sp) continue;
+    const posA = getNodePos(sp.nodeA);
+    const posB = getNodePos(sp.nodeB);
+    if (!posA || !posB) continue;
+
+    const p1Pixel = new Vector2D(posA.x * PPM, posA.y * PPM);
+    const p2Pixel = new Vector2D(posB.x * PPM, posB.y * PPM);
+
+    const pulleyList = Array.isArray(sp.pulleys)
+      ? sp.pulleys.filter(p => p && (p.pos || typeof p.x === 'number'))
+      : (sp.pulley ? [sp.pulley] : []);
+
+    if (pulleyList.length > 0) {
+      let prevPixel = p1Pixel;
+      for (let pul of pulleyList) {
+        const pPos = pul.pos || pul;
+        const pulPixel = new Vector2D(pPos.x * PPM, pPos.y * PPM);
+        drawSpring(ctx, prevPixel, pulPixel, 6, 10);
+        prevPixel = pulPixel;
+      }
+      drawSpring(ctx, prevPixel, p2Pixel, 6, 10);
+    } else {
+      drawSpring(ctx, p1Pixel, p2Pixel, 12, 10);
+    }
+  }
+
+  // E. Render Pulleys
+  for (let pul of pulleys) {
+    if (!pul || !pul.pos) continue;
+    if (typeof pul.draw === 'function') {
+      pul.draw(ctx, PPM);
+    } else {
+      const px = pul.pos.x * PPM;
+      const py = pul.pos.y * PPM;
+      const r = (pul.radius || 0.25) * PPM;
+
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#1e293b';
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fill();
+    }
+  }
+
+  // F. Render Particles
+  for (let p of particles) {
+    if (!p || !p.pos) continue;
+
+    if (typeof p.draw === 'function') {
+      p.draw(ctx, PPM);
+    } else {
+      const px = p.pos.x * PPM;
+      const py = p.pos.y * PPM;
+      const r = (p.radius || 0.2) * PPM;
+      const angle = p.angle || 0;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+
+      if (p.isDragging) ctx.fillStyle = '#f97316';
+      else if (p.isAnchored) ctx.fillStyle = '#334155';
+      else ctx.fillStyle = '#0284c7';
+
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = p.isAnchored ? 3 : 2;
+      ctx.stroke();
+
+      // Rotation Spoke Indicator
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(r * 0.85, 0);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.restore();
+
+      if (p.isAnchored) drawAnchorPin(px, py);
+    }
+
+    // Draw Gravity & Normal Force Vectors
+    if (typeof drawVector === 'function' && !p.isAnchored) {
+      const pixelPos = new Vector2D(p.pos.x * PPM, p.pos.y * PPM);
+      if (typeof getGravityForce === 'function') {
+        drawVector(ctx, pixelPos, getGravityForce(p), '#ef4444', 'Fg', 2);
+      }
+      if (typeof getNormalForce === 'function') {
+        drawVector(ctx, pixelPos, getNormalForce(p, ground.y), '#10b981', 'Fn', 2);
+      }
+    }
+  }
+
+  // G. Render Boxes
+  for (let b of boxes) {
+    if (!b || !b.pos) continue;
+
+    if (typeof b.draw === 'function') {
+      b.draw(ctx, PPM);
+    } else {
+      const px = b.pos.x * PPM;
+      const py = b.pos.y * PPM;
+      const w = (b.width || 0.8) * PPM;
+      const h = (b.height || 0.5) * PPM;
+      const angle = b.angle || 0;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(-w / 2, -h / 2, w, h, 6);
+      } else {
+        ctx.rect(-w / 2, -h / 2, w, h);
+      }
+
+      if (b.isDragging) ctx.fillStyle = '#f97316';
+      else if (b.isAnchored) ctx.fillStyle = '#334155';
+      else ctx.fillStyle = '#7c3aed';
+
+      ctx.fill();
+      ctx.strokeStyle = '#a855f7';
+      ctx.lineWidth = b.isAnchored ? 3 : 2;
+      ctx.stroke();
+
+      // Box Axis Alignment Indicator
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w / 2, 0);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.restore();
+
+      if (b.isAnchored) drawAnchorPin(px, py);
+    }
+
+    // Force Vectors for Boxes
+    if (typeof drawVector === 'function' && !b.isAnchored) {
+      const pixelPos = new Vector2D(b.pos.x * PPM, b.pos.y * PPM);
+      if (typeof getGravityForce === 'function') {
+        drawVector(ctx, pixelPos, getGravityForce(b), '#ef4444', 'Fg', 2);
+      }
+      if (typeof getNormalForce === 'function') {
+        drawVector(ctx, pixelPos, getNormalForce(b, ground.y), '#10b981', 'Fn', 2);
+      }
+    }
+  }
+}
+
+// --- 5. DRAWING HELPERS ---
+function drawSpring(ctx, p1, p2, coils = 10, width = 10) {
+  if (!p1 || !p2) return;
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist <= 0 || isNaN(dist)) return;
+
+  const angle = Math.atan2(dy, dx);
+
+  ctx.save();
+  ctx.translate(p1.x, p1.y);
+  ctx.rotate(angle);
+
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+
+  const step = dist / coils;
+  for (let i = 1; i <= coils; i++) {
+    const x = i * step - step / 2;
+    const y = (i % 2 === 0 ? 1 : -1) * width;
+    if (i === coils) {
+      ctx.lineTo(dist, 0);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+
+  ctx.strokeStyle = '#06b6d4';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawVector(ctx, origin, vector, color, label, scale = 1) {
+  if (!vector) return;
+  const length = Math.hypot(vector.x, vector.y);
+  if (length < 0.01) return;
+
+  const targetX = origin.x + vector.x * scale;
+  const targetY = origin.y + vector.y * scale;
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.moveTo(origin.x, origin.y);
+  ctx.lineTo(targetX, targetY);
+  ctx.stroke();
+
+  const angle = Math.atan2(vector.y, vector.x);
+  const headLen = 6;
+  ctx.beginPath();
+  ctx.moveTo(targetX, targetY);
+  ctx.lineTo(
+    targetX - headLen * Math.cos(angle - Math.PI / 6),
+    targetY - headLen * Math.sin(angle - Math.PI / 6)
+  );
+  ctx.lineTo(
+    targetX - headLen * Math.cos(angle + Math.PI / 6),
+    targetY - headLen * Math.sin(angle + Math.PI / 6)
+  );
+  ctx.fill();
+
+  if (label) {
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(label, targetX + 4, targetY + 4);
+  }
+
+  ctx.restore();
+}
+
+// --- 6. BOOTSTRAPPER ---
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}
