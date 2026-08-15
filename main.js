@@ -94,7 +94,9 @@ function setupCameraControls() {
         camera.y -= e.movementY / camera.zoom;
     }
   });
-
+  window.addEventListener('blur', () => {
+  isPanning = false;
+  });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 

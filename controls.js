@@ -6,6 +6,11 @@ let draggedParticle = null;
 let dragOffset = { x: 0, y: 0 };
 const keysPressed = {};
 
+// --- PANNING STATE ---
+window.cameraOffset = { x: 0, y: 0 };
+
+let panStart = { x: 0, y: 0 };
+
 let connectionStep = 0; 
 let pendingNodeA = null;
 let pendingPulleys = []; 
@@ -35,7 +40,7 @@ window.setActiveTool = function(toolName) {
   });
 
   const canvas = document.getElementById('canvas');
-  if (canvas) {
+  if (canvas && !isPanning) { // Don't override pan cursor
     if (activeTool === 'interact') canvas.style.cursor = 'grab';
     else if (activeTool === 'edit') canvas.style.cursor = 'help';
     else canvas.style.cursor = 'crosshair';
@@ -87,15 +92,15 @@ function filterConnections(target, springs, strings) {
     if (isTarget(strings[i].nodeA) || isTarget(strings[i].nodeB) || strings[i].pulley === target || isTargetInArray(strings[i].pulleys, target)) strings.splice(i, 1);
   }
 }
-
 // --- MAIN SETUP ---
+// --- REMOVE window.cameraOffset and panStart from top of controls.js ---
+
 function setupControls(canvas, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
   const PPM = 100;
   if (typeof setupInspectorUI === 'function') setupInspectorUI();
 
   window.physicsObjects = { particles, springs, strings, boxes, pulleys };
 
-  // Bridge helper to align with main.js's getNodePos
   const getControlNodePos = (node) => {
     if (typeof getNodePos === 'function') return getNodePos(node);
     if (!node) return null;
@@ -104,20 +109,14 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
     return node;
   };
 
-  // ---> CAMERA-AWARE MOUSE COORDINATES <---
   const getMouseMeters = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
-    
-    let worldPos = { x: screenX, y: screenY };
+    let worldPos = { x: 0, y: 0 };
     if (typeof window.getScreenToWorld === 'function') {
-        worldPos = window.getScreenToWorld(screenX, screenY);
+        worldPos = window.getScreenToWorld(e.clientX, e.clientY);
     }
-    
     return typeof createVec === 'function' 
-        ? createVec(worldPos.x / PPM, worldPos.y / PPM)
-        : { x: worldPos.x / PPM, y: worldPos.y / PPM };
+        ? createVec(worldPos.x, worldPos.y)
+        : { x: worldPos.x, y: worldPos.y };
   };
 
   document.querySelectorAll('.tool-btn').forEach((btn) => {
@@ -128,9 +127,11 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   });
 
   window.setActiveTool('interact');
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 1 || e.button === 2) return; // Ignore pan clicks
+    // Panning is handled completely by main.js now
+    if (e.button === 1 || e.button === 2) return; 
 
     const mousePos = getMouseMeters(e);
 
