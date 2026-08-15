@@ -1,12 +1,25 @@
 // trayUI.js
 
 /**
- * SIDE TRAY UI RENDERER (Updated with Dynamic Friction Controls)
+ * SIDE TRAY UI RENDERER (Updated with Dynamic Friction Controls & Live Position Sync)
  */
 
 function renderObjectListPanel(objects = {}) {
   const container = document.getElementById('object-list-content');
   if (!container) return;
+
+  // Preserve active input focus/cursor if the user is currently typing inside the tray
+  const activeElement = document.activeElement;
+  let activeProp = null;
+  let activeCardId = null;
+
+  if (activeElement && activeElement.classList.contains('inline-input')) {
+    activeProp = activeElement.dataset.prop;
+    const cardNode = activeElement.closest('.object-card');
+    if (cardNode) {
+      activeCardId = cardNode.dataset.cardId;
+    }
+  }
 
   container.innerHTML = '';
 
@@ -22,6 +35,7 @@ function renderObjectListPanel(objects = {}) {
     .filter(p => p && typeof p.mass === 'number' && p.mass > 0 && p.radius !== undefined)
     .forEach((p, index) => {
       if (p.friction === undefined) p.friction = 0.3; // Default fallback
+      const cardId = `particle-${index}`;
       const card = createCard(`Particle #${index + 1}`, 'particle', p, [
         { label: 'Mass (kg)', prop: 'mass', step: 0.1, min: 0.1 },
         { label: 'Radius (m)', prop: 'radius', step: 0.05, min: 0.05 },
@@ -32,7 +46,7 @@ function renderObjectListPanel(objects = {}) {
         const idx = particles.indexOf(p);
         if (idx !== -1) particles.splice(idx, 1);
         updateTrayUI();
-      }, true); // Enable Anchor Toggle
+      }, true, cardId); // Enable Anchor Toggle & Card ID
       container.appendChild(card);
     });
 
@@ -41,6 +55,7 @@ function renderObjectListPanel(objects = {}) {
     .filter(b => b && typeof b.width === 'number' && typeof b.height === 'number')
     .forEach((b, index) => {
       if (b.friction === undefined) b.friction = 0.3; // Default fallback
+      const cardId = `box-${index}`;
       const card = createCard(`Box #${index + 1}`, 'box', b, [
         { label: 'Mass (kg)', prop: 'mass', step: 0.1, min: 0.1 },
         { label: 'Width (m)', prop: 'width', step: 0.1, min: 0.1 },
@@ -52,7 +67,7 @@ function renderObjectListPanel(objects = {}) {
         const idx = boxes.indexOf(b);
         if (idx !== -1) boxes.splice(idx, 1);
         updateTrayUI();
-      }, true); // Enable Anchor Toggle
+      }, true, cardId); // Enable Anchor Toggle & Card ID
       container.appendChild(card);
     });
 
@@ -60,6 +75,7 @@ function renderObjectListPanel(objects = {}) {
   pulleys
     .filter(p => p && p.pos !== undefined)
     .forEach((pul, index) => {
+      const cardId = `pulley-${index}`;
       const card = createCard(`Pulley #${index + 1}`, 'pulley', pul, [
         { label: 'Radius (m)', prop: 'radius', step: 0.05, min: 0.05 },
         { label: 'Pos X (m)', prop: 'pos.x', step: 0.1 },
@@ -68,7 +84,7 @@ function renderObjectListPanel(objects = {}) {
         const idx = pulleys.indexOf(pul);
         if (idx !== -1) pulleys.splice(idx, 1);
         updateTrayUI();
-      }, false);
+      }, false, cardId);
       container.appendChild(card);
     });
 
@@ -76,6 +92,7 @@ function renderObjectListPanel(objects = {}) {
   springs
     .filter(s => s && s.k !== undefined)
     .forEach((sp, index) => {
+      const cardId = `spring-${index}`;
       const card = createCard(`Spring #${index + 1}`, 'spring', sp, [
         { label: 'Stiffness (k)', prop: 'k', step: 5, min: 1 },
         { label: 'Damping', prop: 'damping', step: 0.1, min: 0 },
@@ -84,7 +101,7 @@ function renderObjectListPanel(objects = {}) {
         const idx = springs.indexOf(sp);
         if (idx !== -1) springs.splice(idx, 1);
         updateTrayUI();
-      }, false);
+      }, false, cardId);
       container.appendChild(card);
     });
 
@@ -92,20 +109,35 @@ function renderObjectListPanel(objects = {}) {
   strings
     .filter(s => s && s.length !== undefined)
     .forEach((str, index) => {
+      const cardId = `string-${index}`;
       const card = createCard(`String #${index + 1}`, 'string', str, [
         { label: 'Length (m)', prop: 'length', step: 0.1, min: 0.05 }
       ], null, () => {
         const idx = strings.indexOf(str);
         if (idx !== -1) strings.splice(idx, 1);
         updateTrayUI();
-      }, false);
+      }, false, cardId);
       container.appendChild(card);
     });
+
+  // Restore focus if the user was typing in an input field before the re-render
+  if (activeCardId && activeProp) {
+    const targetCard = container.querySelector(`[data-card-id="${activeCardId}"]`);
+    if (targetCard) {
+      const targetInput = targetCard.querySelector(`input[data-prop="${activeProp}"]`);
+      if (targetInput) {
+        targetInput.focus();
+        // Keep cursor position at the end of input text
+        targetInput.setSelectionRange(targetInput.value.length, targetInput.value.length);
+      }
+    }
+  }
 }
 
-function createCard(title, type, item, fields, extraConfig = null, onDelete = null, canAnchor = false) {
+function createCard(title, type, item, fields, extraConfig = null, onDelete = null, canAnchor = false, cardId = '') {
   const card = document.createElement('div');
   card.className = `object-card ${type}`;
+  if (cardId) card.dataset.cardId = cardId;
 
   const header = document.createElement('div');
   header.className = 'object-card-header';
@@ -199,10 +231,22 @@ function createCard(title, type, item, fields, extraConfig = null, onDelete = nu
 
     propDiv.innerHTML = `
       <span>${f.label}:</span>
-      <input type="number" class="inline-input" step="${f.step || 0.1}" ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} value="${val.toFixed(2)}">
+      <input type="number" class="inline-input" data-prop="${f.prop}" step="${f.step || 0.1}" ${f.min !== undefined ? `min="${f.min}` : ''}" ${f.max !== undefined ? `max="${f.max}"` : ''} value="${val.toFixed(2)}">
     `;
 
     const input = propDiv.querySelector('input');
+    
+    // Track changes dynamically as user types or uses arrows
+    input.addEventListener('input', () => {
+      const parsed = parseFloat(input.value);
+      if (!isNaN(parsed)) {
+        let clamped = parsed;
+        if (f.min !== undefined) clamped = Math.max(f.min, clamped);
+        if (f.max !== undefined) clamped = Math.min(f.max, clamped);
+        setNestedProperty(item, f.prop, clamped);
+      }
+    });
+
     input.addEventListener('change', () => {
       const parsed = parseFloat(input.value);
       if (!isNaN(parsed)) {

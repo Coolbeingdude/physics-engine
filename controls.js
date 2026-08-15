@@ -96,10 +96,26 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
 
   window.physicsObjects = { particles, springs, strings, boxes, pulleys };
 
+  // ---> UPDATED: CAMERA-AWARE MOUSE COORDINATES <---
   const getMouseMeters = (e) => {
     const rect = canvas.getBoundingClientRect();
-    return createVec((e.clientX - rect.left) / PPM, (e.clientY - rect.top) / PPM);
+    
+    // 1. Get raw screen pixels
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    
+    // 2. Convert to world space pixels using the camera helper from main.js
+    let worldPos = { x: screenX, y: screenY };
+    if (typeof window.getScreenToWorld === 'function') {
+        worldPos = window.getScreenToWorld(screenX, screenY);
+    }
+    
+    // 3. Convert world pixels to meters for the engine
+    return typeof createVec === 'function' 
+        ? createVec(worldPos.x / PPM, worldPos.y / PPM)
+        : { x: worldPos.x / PPM, y: worldPos.y / PPM };
   };
+  // -------------------------------------------------
 
   document.querySelectorAll('.tool-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -111,6 +127,9 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   window.setActiveTool('interact');
 
   canvas.addEventListener('mousedown', (e) => {
+    // Ignore tool interactions if we are middle/right-clicking to pan
+    if (e.button === 1 || e.button === 2) return;
+
     const mousePos = getMouseMeters(e);
 
     if (e.shiftKey || activeTool === 'remove') {
@@ -237,7 +256,12 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
       const mousePos = getMouseMeters(e);
       draggedParticle.pos.x = mousePos.x + dragOffset.x;
       draggedParticle.pos.y = mousePos.y + dragOffset.y;
-      if (draggedParticle.vel) draggedParticle.vel.x = draggedParticle.vel.y = 0;
+      
+      // Stop it from accumulating infinite momentum while held
+      if (draggedParticle.vel) {
+          draggedParticle.vel.x = 0;
+          draggedParticle.vel.y = 0;
+      }
     }
   });
 

@@ -1,4 +1,4 @@
-// --- physics.js ---
+// --- physics.js --- (Fixed Pulley & String Constraint Logic)
 
 // Vector2D Fallback Guard
 if (typeof Vector2D === 'undefined') {
@@ -9,8 +9,6 @@ if (typeof Vector2D === 'undefined') {
     }
   };
 }
-
-
 
 /**
  * Universal Collision Body Extractor
@@ -169,7 +167,7 @@ function resolveCollision(objA, objB) {
       b2.pos.y += ny * correctionMagnitude * b2.invMass;
     }
 
-    // --- RELATIVE VELOCITY AT CONTACT POINT (LINEAR + ROTATIONAL) ---
+    // --- RELATIVE VELOCITY AT CONTACT POINT ---
     const r1x = contactX - b1.pos.x;
     const r1y = contactY - b1.pos.y;
     const r2x = contactX - b2.pos.x;
@@ -193,7 +191,6 @@ function resolveCollision(objA, objB) {
       const normalDenominator = sumInvM + (r1xN * r1xN * b1.invInertia) + (r2xN * r2xN * b2.invInertia);
       const impulseScalar = -(1 + restitution) * normalVel / normalDenominator;
 
-      // Apply Normal Impulse
       if (b1.canMove) {
         b1.vel.x -= nx * impulseScalar * b1.invMass;
         b1.vel.y -= ny * impulseScalar * b1.invMass;
@@ -205,7 +202,6 @@ function resolveCollision(objA, objB) {
         b2.omega += r2xN * impulseScalar * b2.invInertia;
       }
 
-      // --- TANGENTIAL FRICTION & ROLLING IMPULSE ---
       const tangentX = -ny;
       const tangentY = nx;
       const tangentVel = relVelX * tangentX + relVelY * tangentY;
@@ -223,7 +219,6 @@ function resolveCollision(objA, objB) {
       const maxTangentImpulse = impulseScalar * friction;
       tangentImpulse = Math.max(-maxTangentImpulse, Math.min(tangentImpulse, maxTangentImpulse));
 
-      // Apply Tangential Impulse
       if (b1.canMove) {
         b1.vel.x -= tangentX * tangentImpulse * b1.invMass;
         b1.vel.y -= tangentY * tangentImpulse * b1.invMass;
@@ -236,7 +231,6 @@ function resolveCollision(objA, objB) {
       }
     }
 
-    // Write-back updated states
     if (b1.raw) {
       b1.raw.vel = b1.vel;
       b1.raw.omega = b1.omega;
@@ -251,10 +245,6 @@ function resolveCollision(objA, objB) {
   }
 }
 
-/**
- * Master Physics Sub-stepping Integrator
- * Called automatically every frame by main.js
- */
 /**
  * Master Physics Sub-stepping Integrator
  * Called automatically every frame by main.js
@@ -339,17 +329,18 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       if (typeof getStringTension === 'function') {
         const tensionResult = getStringTension(posA, posB, velA, velB, restLen, stiffness, damping, pulPos);
 
-        if (nodeA && !nodeA.isAnchored && !nodeA.isDragging && nodeA.force) {
+        if (nodeA && !nodeA.isAnchored && !nodeA.isDragging && nodeA.force && tensionResult?.f1) {
           nodeA.force.x += tensionResult.f1.x;
           nodeA.force.y += tensionResult.f1.y;
         }
-        if (nodeB && !nodeB.isAnchored && !nodeB.isDragging && nodeB.force) {
+        if (nodeB && !nodeB.isAnchored && !nodeB.isDragging && nodeB.force && tensionResult?.f2) {
           nodeB.force.x += tensionResult.f2.x;
           nodeB.force.y += tensionResult.f2.y;
         }
       }
     }
-    // --- 2.7 IDEAL STRING POSITION CORRECTION & SAFETY CLAMP ---
+
+    // --- 2.7 FIXED MULTI-SEGMENT / PULLEY-AWARE POSITION CORRECTION & SAFETY CLAMP ---
     for (let str of strings) {
       if (!str) continue;
       const nodeA = str.nodeA?.body || str.nodeA;
@@ -362,40 +353,78 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
       const pulPos = pulley ? (pulley.pos || pulley) : null;
 
-      if (!pulPos) {
-        const dx = posB.x - posA.x;
-        const dy = posB.y - posA.y;
-        const currentLen = Math.hypot(dx, dy) || 0.0001;
+      let currentLen = 0;
+      let d1x = 0, d1y = 0, len1 = 0;
+      let d2x = 0, d2y = 0, len2 = 0;
 
-        if (currentLen > restLen) {
-          const error = currentLen - restLen;
-          const nx = dx / currentLen;
-          const ny = dy / currentLen;
+      if (pulPos) {
+        // Pulley path: NodeA -> Pulley -> NodeB
+        d1x = pulPos.x - posA.x;
+        d1y = pulPos.y - posA.y;
+        len1 = Math.hypot(d1x, d1y) || 0.0001;
 
-          const invMassA = (!nodeA.isAnchored && !nodeA.isDragging) ? (1 / (nodeA.mass || 1)) : 0;
-          const invMassB = (!nodeB.isAnchored && !nodeB.isDragging) ? (1 / (nodeB.mass || 1)) : 0;
-          const totalInvMass = invMassA + invMassB;
+        d2x = posB.x - pulPos.x;
+        d2y = posB.y - pulPos.y;
+        len2 = Math.hypot(d2x, d2y) || 0.0001;
 
-          if (totalInvMass > 0) {
+        currentLen = len1 + len2;
+      } else {
+        // Direct string path: NodeA -> NodeB
+        d1x = posB.x - posA.x;
+        d1y = posB.y - posA.y;
+        currentLen = Math.hypot(d1x, d1y) || 0.0001;
+      }
+
+      // **FIX: Only correct if the rope stretches past its total rest length (preventing the infinite explosion)**
+      if (currentLen > restLen) {
+        const error = currentLen - restLen;
+        const invMassA = (!nodeA.isAnchored && !nodeA.isDragging) ? (1 / (nodeA.mass || 1)) : 0;
+        const invMassB = (!nodeB.isAnchored && !nodeB.isDragging) ? (1 / (nodeB.mass || 1)) : 0;
+        const totalInvMass = invMassA + invMassB;
+
+        if (totalInvMass > 0) {
+          if (pulPos) {
+            // Apply correct vector displacement along rope segments over pulley
+            const n1x = d1x / len1;
+            const n1y = d1y / len1;
+            const n2x = d2x / len2;
+            const n2y = d2y / len2;
+
             if (invMassA > 0) {
-              const oldX = posA.x;
-              const oldY = posA.y;
-              posA.x += nx * error * (invMassA / totalInvMass);
-              posA.y += ny * error * (invMassA / totalInvMass);
-              
-              // Sync velocity to position change so it doesn't cause an energy spike
+              const oldX = posA.x, oldY = posA.y;
+              posA.x += n1x * error * (invMassA / totalInvMass);
+              posA.y += n1y * error * (invMassA / totalInvMass);
               if (nodeA.vel) {
                 nodeA.vel.x += (posA.x - oldX) / subDt;
                 nodeA.vel.y += (posA.y - oldY) / subDt;
               }
             }
             if (invMassB > 0) {
-              const oldX = posB.x;
-              const oldY = posB.y;
+              const oldX = posB.x, oldY = posB.y;
+              posB.x += n2x * error * (invMassB / totalInvMass);
+              posB.y += n2y * error * (invMassB / totalInvMass);
+              if (nodeB.vel) {
+                nodeB.vel.x += (posB.x - oldX) / subDt;
+                nodeB.vel.y += (posB.y - oldY) / subDt;
+              }
+            }
+          } else {
+            const nx = d1x / currentLen;
+            const ny = d1y / currentLen;
+
+            if (invMassA > 0) {
+              const oldX = posA.x, oldY = posA.y;
+              posA.x += nx * error * (invMassA / totalInvMass);
+              posA.y += ny * error * (invMassA / totalInvMass);
+              if (nodeA.vel) {
+                nodeA.vel.x += (posA.x - oldX) / subDt;
+                nodeA.vel.y += (posA.y - oldY) / subDt;
+              }
+            }
+            if (invMassB > 0) {
+              const oldX = posB.x, oldY = posB.y;
               posB.x -= nx * error * (invMassB / totalInvMass);
               posB.y -= ny * error * (invMassB / totalInvMass);
-              
-              // Sync velocity to position change
               if (nodeB.vel) {
                 nodeB.vel.x += (posB.x - oldX) / subDt;
                 nodeB.vel.y += (posB.y - oldY) / subDt;
@@ -410,13 +439,14 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
         if (node && node.vel) {
           const maxSpeed = 40.0;
           const speed = Math.hypot(node.vel.x, node.vel.y);
-          if (speed > maxSpeed) {
-            node.vel.x = (node.vel.x / speed) * maxSpeed;
-            node.vel.y = (node.vel.y / speed) * maxSpeed;
+          if (speed > maxSpeed || isNaN(speed)) {
+            node.vel.x = isNaN(speed) ? 0 : (node.vel.x / speed) * maxSpeed;
+            node.vel.y = isNaN(speed) ? 0 : (node.vel.y / speed) * maxSpeed;
           }
         }
       });
     }
+
     // 3. Euler Integration & Ground Collision
     for (let obj of allDynamic) {
       if (!obj || obj.isAnchored || obj.isDragging) continue;
@@ -487,4 +517,28 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       }
     }
   }
+}
+// --- physics.js --- (Comprehensive NaN Safeguard Patch)
+
+// 1. Safe Hypotenuse Helper to prevent 0-length or NaN vector dimensions
+function safeHypot(dx, dy) {
+  const dist = Math.hypot(dx, dy);
+  return (isNaN(dist) || dist === 0) ? 0.0001 : dist;
+}
+
+// 2. Comprehensive NaN Object Sanitizer (Place at the beginning of stepPhysics or inside body updates)
+function sanitizeBody(obj) {
+  if (!obj) return;
+  if (!obj.pos || isNaN(obj.pos.x) || isNaN(obj.pos.y)) {
+    obj.pos = { x: 100, y: 100 };
+  }
+  if (!obj.vel || isNaN(obj.vel.x) || isNaN(obj.vel.y)) {
+    obj.vel = { x: 0, y: 0 };
+  }
+  if (!obj.force || isNaN(obj.force.x) || isNaN(obj.force.y)) {
+    obj.force = { x: 0, y: 0 };
+  }
+  if (isNaN(obj.mass) || obj.mass <= 0) obj.mass = 1;
+  if (isNaN(obj.angle)) obj.angle = 0;
+  if (isNaN(obj.omega)) obj.omega = 0;
 }
