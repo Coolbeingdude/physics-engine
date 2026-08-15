@@ -92,7 +92,6 @@ function filterConnections(target, springs, strings) {
     if (isTarget(strings[i].nodeA) || isTarget(strings[i].nodeB) || strings[i].pulley === target || isTargetInArray(strings[i].pulleys, target)) strings.splice(i, 1);
   }
 }
-// --- MAIN SETUP ---
 // --- REMOVE window.cameraOffset and panStart from top of controls.js ---
 
 function setupControls(canvas, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
