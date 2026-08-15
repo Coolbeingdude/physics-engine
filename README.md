@@ -10,18 +10,24 @@ A lightweight 2D rigid-body physics simulation sandbox built with HTML5 Canvas a
 
 * **Sub-stepping Integrator:** High-precision motion integration for stable high-speed simulations.
 * **Impulse-Based Collision Resolution:** Handles circle-circle, circle-box, and box-box dynamic collisions.
-* **Rotational Dynamics:** Realistic moment of inertia, angular velocity ($\omega$), torque, and friction-driven rolling calculations.
+* **Rotational Dynamics:** Realistic moment of inertia, angular velocity (\omega), torque, and friction-driven rolling calculations.
 * **Interactive Sandbox UI:** Create particles, boxes, fixed anchors, springs, and pulleys dynamically.
-* **Visual Force Vectors:** Live rendering of gravitational forces ($F_g$), normal forces, and spring constraints.
+* **Visual Force Vectors:** Live rendering of gravitational forces (F_g), normal forces, and spring constraints.
 
-## 🛠️ Getting Started
+## 🕹️ Try It Online!
 
-No dependencies or build steps required!
+No installation or downloading is required to use this project! You can instantly run and play with the physics engine directly in your web browser by visiting the live GitHub Pages link:
+
+👉 **https://coolbeingdude.github.io/2d-physics-engine/**
+
+*(Note: Downloading the repository is only necessary if you want to run or modify the source code offline.)*
+
+## 🛠️ Getting Started (For Offline Development)
+
+If you wish to run or edit the source code locally, no dependencies or build steps are required:
 
 1. Clone this repository:
-   ```bash
    git clone https://github.com/Coolbeingdude/physics-engine.git
-   ```
 2. Open `index.html` in any modern web browser.
 
 ## 🎮 How to Use
@@ -33,4 +39,4 @@ No dependencies or build steps required!
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see the LICENSE file for details.
