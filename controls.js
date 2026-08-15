@@ -1,4 +1,4 @@
-// controls.js
+// controls.js - Tool & Input Management
 
 let activeTool = 'interact';
 let isDragging = false;
@@ -42,7 +42,6 @@ window.setActiveTool = function(toolName) {
   }
 };
 
-// Alias / bridge function to catch calls from main.js gameLoop
 // --- GLOBAL TRAY UI CONNECTOR ---
 window.updateTrayUI = function() {
   if (typeof renderObjectListPanel === 'function') {
@@ -96,26 +95,30 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
 
   window.physicsObjects = { particles, springs, strings, boxes, pulleys };
 
-  // ---> UPDATED: CAMERA-AWARE MOUSE COORDINATES <---
+  // Bridge helper to align with main.js's getNodePos
+  const getControlNodePos = (node) => {
+    if (typeof getNodePos === 'function') return getNodePos(node);
+    if (!node) return null;
+    if (node.pos) return node.pos;
+    if (node.body && node.body.pos) return node.body.pos;
+    return node;
+  };
+
+  // ---> CAMERA-AWARE MOUSE COORDINATES <---
   const getMouseMeters = (e) => {
     const rect = canvas.getBoundingClientRect();
-    
-    // 1. Get raw screen pixels
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
     
-    // 2. Convert to world space pixels using the camera helper from main.js
     let worldPos = { x: screenX, y: screenY };
     if (typeof window.getScreenToWorld === 'function') {
         worldPos = window.getScreenToWorld(screenX, screenY);
     }
     
-    // 3. Convert world pixels to meters for the engine
     return typeof createVec === 'function' 
         ? createVec(worldPos.x / PPM, worldPos.y / PPM)
         : { x: worldPos.x / PPM, y: worldPos.y / PPM };
   };
-  // -------------------------------------------------
 
   document.querySelectorAll('.tool-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -127,8 +130,7 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   window.setActiveTool('interact');
 
   canvas.addEventListener('mousedown', (e) => {
-    // Ignore tool interactions if we are middle/right-clicking to pan
-    if (e.button === 1 || e.button === 2) return;
+    if (e.button === 1 || e.button === 2) return; // Ignore pan clicks
 
     const mousePos = getMouseMeters(e);
 
@@ -257,7 +259,6 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
       draggedParticle.pos.x = mousePos.x + dragOffset.x;
       draggedParticle.pos.y = mousePos.y + dragOffset.y;
       
-      // Stop it from accumulating infinite momentum while held
       if (draggedParticle.vel) {
           draggedParticle.vel.x = 0;
           draggedParticle.vel.y = 0;

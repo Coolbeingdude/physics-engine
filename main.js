@@ -13,7 +13,7 @@ const pulleys = [];
 
 let lastTime = performance.now();
 
-// ---> NEW CAMERA CODE: STATE & HELPERS <---
+// Camera State & Helpers
 const camera = {
   x: 0,
   y: 0,
@@ -21,14 +21,18 @@ const camera = {
 };
 let isPanning = false;
 
-// Global helper so controls.js can convert raw mouse pixels to world coordinates
-window.getScreenToWorld = function(screenX, screenY) {
+// Global helper: Automatically adjusts raw viewport coordinates (e.clientX/Y) 
+// relative to the canvas and converts them into world meters.
+window.getScreenToWorld = function(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const canvasX = clientX - rect.left;
+  const canvasY = clientY - rect.top;
+
   return {
-      x: ((screenX - canvas.width / 2) / camera.zoom) + camera.x,
-      y: ((screenY - canvas.height / 2) / camera.zoom) + camera.y
+    x: (((canvasX - canvas.width / 2) / camera.zoom) + camera.x) / PPM,
+    y: (((canvasY - canvas.height / 2) / camera.zoom) + camera.y) / PPM
   };
 };
-// ------------------------------------------
 
 // --- 1. INITIALIZATION ---
 function initApp() {
@@ -47,12 +51,10 @@ function initApp() {
     color: '#38bdf8'
   };
 
-  // ---> NEW CAMERA CODE: INITIALIZE VIEW & CONTROLS <---
   // Set camera to look at the center of the canvas by default
   camera.x = canvas.width / 2;
   camera.y = canvas.height / 2;
   setupCameraControls();
-  // -----------------------------------------------------
 
   // Attach control UI and mouse handlers
   if (typeof setupControls === 'function') {
@@ -65,7 +67,7 @@ function initApp() {
   requestAnimationFrame(gameLoop);
 }
 
-// ---> NEW CAMERA CODE: EVENT LISTENERS <---
+// --- Camera Event Listeners ---
 function setupCameraControls() {
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault(); 
@@ -95,7 +97,6 @@ function setupCameraControls() {
 
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-// ------------------------------------------
 
 // --- 2. POSITION RESOLVER HELPER ---
 function getNodePos(node) {
@@ -137,7 +138,7 @@ function render() {
   ctx.fillStyle = '#121417';
   ctx.fillRect(0, 0, canvas.width, canvas.height); // Fill physical screen
 
-  // ---> NEW CAMERA CODE: APPLY TRANSFORMATIONS <---
+  // Apply Transformations
   ctx.save();
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(camera.zoom, camera.zoom);
@@ -148,9 +149,8 @@ function render() {
   const right = camera.x + (canvas.width / 2) / camera.zoom;
   const top = camera.y - (canvas.height / 2) / camera.zoom;
   const bottom = camera.y + (canvas.height / 2) / camera.zoom;
-  // -------------------------------------------------
 
-  // Blueprint Grid (Updated to draw dynamically based on camera bounds)
+  // Blueprint Grid
   ctx.strokeStyle = '#1e242c';
   ctx.lineWidth = 1;
   const gridSize = 0.5 * PPM; 
@@ -164,7 +164,7 @@ function render() {
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
   }
 
-  // B. Ground Plane (Updated for infinite width)
+  // B. Ground Plane
   const groundYPx = ground.y * PPM;
   ctx.fillStyle = '#1a202c';
   ctx.fillRect(left, groundYPx, right - left, bottom - groundYPx); 
@@ -378,9 +378,7 @@ function render() {
     }
   }
 
-  // ---> NEW CAMERA CODE: RESTORE CONTEXT <---
   ctx.restore(); 
-  // (Everything drawn after this point will be fixed to the screen UI)
 }
 
 // --- 5. DRAWING HELPERS ---
