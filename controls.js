@@ -141,12 +141,15 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
     }
 
     if (activeTool === 'edit') {
-      if (Math.abs(mousePos.y - ground.y) <= 0.3) return openInspectorForObject(ground, 'ground');
+      // Objects check first (they take priority)
       for (let p of particles) if (getDistance(mousePos, p.pos) <= (p.radius || 0.2)) return openInspectorForObject(p, 'particle');
       for (let b of boxes) if (hitTest(mousePos, b, 'box')) return openInspectorForObject(b, 'box');
       for (let pul of pulleys) if (getDistance(mousePos, pul.pos) <= pul.radius) return openInspectorForObject(pul, 'pulley');
       for (let sp of springs) if (hitTest(mousePos, sp, 'spring')) return openInspectorForObject(sp, 'spring');
       for (let str of strings) if (hitTest(mousePos, str, 'string')) return openInspectorForObject(str, 'string');
+      
+      // Ground checks last with a comfortable 0.3m buffer
+      if (Math.abs(mousePos.y - ground.y) <= 0.3) return openInspectorForObject(ground, 'ground');
       return;
     }
 
@@ -277,12 +280,14 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
 
   canvas.addEventListener('dblclick', (e) => {
     const mousePos = getMouseMeters(e);
-    if (Math.abs(mousePos.y - ground.y) <= 0.3) return openInspectorForObject(ground, 'ground');
+    
     for (let p of particles) if (getDistance(mousePos, p.pos) <= (p.radius || 0.2)) return openInspectorForObject(p, 'particle');
     for (let b of boxes) if (hitTest(mousePos, b, 'box')) return openInspectorForObject(b, 'box');
     for (let pul of pulleys) if (getDistance(mousePos, pul.pos) <= pul.radius) return openInspectorForObject(pul, 'pulley');
     for (let sp of springs) if (hitTest(mousePos, sp, 'spring')) return openInspectorForObject(sp, 'spring');
     for (let str of strings) if (hitTest(mousePos, str, 'string')) return openInspectorForObject(str, 'string');
+    
+    if (Math.abs(mousePos.y - ground.y) <= 0.3) return openInspectorForObject(ground, 'ground');
   });
 
   document.getElementById('reset-btn')?.addEventListener('click', () => {

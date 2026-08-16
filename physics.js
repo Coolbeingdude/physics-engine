@@ -19,69 +19,137 @@ function sanitizeBody(obj) {
   if (typeof obj.angle !== 'number' || isNaN(obj.angle)) obj.angle = 0;
   if (typeof obj.omega !== 'number' || isNaN(obj.omega)) obj.omega = 0;
 }
-/**
+
+ /**
  * Resolves pairwise impulse collisions between dynamic & static bodies
  */
 function resolveCollision(bodyA, bodyB) {
   if (!bodyA || !bodyB || bodyA === bodyB) return;
 
+  const collidesA = bodyA.collides !== false && bodyA.enableCollisions !== false;
+  const collidesB = bodyB.collides !== false && bodyB.enableCollisions !== false;
+  if (!collidesA || !collidesB) return;
+
+  if (bodyA.isAnchored && bodyB.isAnchored) return;
+
+  // Get collision geometry data from a single unified helper
+  const contact = getCollisionData(bodyA, bodyB);
+  if (!contact) return; // No collision
+
+  const { nx, ny, overlap } = contact;
+
+  const invMassA = (!bodyA.isAnchored && !bodyA.isDragging) ? (1 / (bodyA.mass || 1)) : 0;
+  const invMassB = (!bodyB.isAnchored && !bodyB.isDragging) ? (1 / (bodyB.mass || 1)) : 0;
+  const totalInvMass = invMassA + invMassB;
+
+  if (totalInvMass === 0) return;
+
+  // 1. Positional Separation (Push apart)
   const posA = bodyA.pos;
   const posB = bodyB.pos;
-  if (!posA || !posB) return;
 
-  // Estimate radii for particles and boxes
-  const rA = bodyA.radius || (bodyA.width ? Math.max(bodyA.width, bodyA.height) / 2 : 0.2);
-  const rB = bodyB.radius || (bodyB.width ? Math.max(bodyB.width, bodyB.height) / 2 : 0.2);
+  if (invMassA > 0) {
+    posA.x -= nx * overlap * (invMassA / totalInvMass);
+    posA.y -= ny * overlap * (invMassA / totalInvMass);
+  }
+  if (invMassB > 0) {
+    posB.x += nx * overlap * (invMassB / totalInvMass);
+    posB.y += ny * overlap * (invMassB / totalInvMass);
+  }
 
-  const dx = posB.x - posA.x;
-  const dy = posB.y - posA.y;
-  
-  // Safe distance calculation to prevent 0-division
-  const dist = Math.hypot(dx, dy) || 0.0001; 
-  const minDist = rA + rB;
+  // 2. Velocity Impulse Response (Bounce)
+  const velA = bodyA.vel || { x: 0, y: 0 };
+  const velB = bodyB.vel || { x: 0, y: 0 };
+  const relVelX = velB.x - velA.x;
+  const relVelY = velB.y - velA.y;
+  const velAlongNormal = relVelX * nx + relVelY * ny;
 
-  if (dist < minDist) {
-    const overlap = minDist - dist;
-    const nx = dx / dist;
-    const ny = dy / dist;
+  if (velAlongNormal < 0) {
+    const e = 0.3; // bounciness
+    const j = -(1 + e) * velAlongNormal / totalInvMass;
 
-    const invMassA = (!bodyA.isAnchored && !bodyA.isDragging) ? (1 / (bodyA.mass || 1)) : 0;
-    const invMassB = (!bodyB.isAnchored && !bodyB.isDragging) ? (1 / (bodyB.mass || 1)) : 0;
-    const totalInvMass = invMassA + invMassB;
-
-    if (totalInvMass === 0) return;
-
-    // 1. Positional separation (push objects apart so they don't overlap)
     if (invMassA > 0) {
-      posA.x -= nx * overlap * (invMassA / totalInvMass);
-      posA.y -= ny * overlap * (invMassA / totalInvMass);
+      velA.x -= nx * j * invMassA;
+      velA.y -= ny * j * invMassA;
     }
     if (invMassB > 0) {
-      posB.x += nx * overlap * (invMassB / totalInvMass);
-      posB.y += ny * overlap * (invMassB / totalInvMass);
+      velB.x += nx * j * invMassB;
+      velB.y += ny * j * invMassB;
     }
+  }
+}
+function getCollisionData(bodyA, bodyB) {
+  const isBoxA = !!bodyA.width;
+  const isBoxB = !!bodyB.width;
 
-    // 2. Velocity impulse response (bounce calculation)
-    const velA = bodyA.vel || { x: 0, y: 0 };
-    const velB = bodyB.vel || { x: 0, y: 0 };
-    const relVelX = velB.x - velA.x;
-    const relVelY = velB.y - velA.y;
-    const velAlongNormal = relVelX * nx + relVelY * ny;
-
-    // Only resolve if objects are moving towards each other
-    if (velAlongNormal < 0) {
-      const e = 0.3; // Coefficient of restitution (bounciness)
-      const j = -(1 + e) * velAlongNormal / totalInvMass;
-
-      if (invMassA > 0) {
-        velA.x -= nx * j * invMassA;
-        velA.y -= ny * j * invMassA;
-      }
-      if (invMassB > 0) {
-        velB.x += nx * j * invMassB;
-        velB.y += ny * j * invMassB;
-      }
+  if (!isBoxA && !isBoxB) {
+    // Circle vs Circle
+    const dx = bodyB.pos.x - bodyA.pos.x;
+    const dy = bodyB.pos.y - bodyA.pos.y;
+    const dist = Math.hypot(dx, dy) || 0.0001;
+    const minDist = (bodyA.radius || 0.2) + (bodyB.radius || 0.2);
+    if (dist < minDist) {
+      return { nx: dx / dist, ny: dy / dist, overlap: minDist - dist };
     }
+  } else if (isBoxA && !isBoxB) {
+    // Box vs Circle
+    return getBoxCircleCollision(bodyA, bodyB);
+  } else if (!isBoxA && isBoxB) {
+    // Circle vs Box (invert result)
+    const data = getBoxCircleCollision(bodyB, bodyA);
+    if (data) {
+      return { nx: -data.nx, ny: -data.ny, overlap: data.overlap };
+    }
+  } else {
+    // Box vs Box (AABB)
+    return getBoxBoxCollision(bodyA, bodyB);
+  }
+  return null;
+}
+
+function getBoxCircleCollision(box, circle) {
+  const boxHalfW = box.width / 2;
+  const boxHalfH = box.height / 2;
+
+  const cx = circle.pos.x - box.pos.x;
+  const cy = circle.pos.y - box.pos.y;
+
+  const closestX = Math.max(-boxHalfW, Math.min(boxHalfW, cx));
+  const closestY = Math.max(-boxHalfH, Math.min(boxHalfH, cy));
+
+  const distX = cx - closestX;
+  const distY = cy - closestY;
+  const distance = Math.hypot(distX, distY);
+  const minDist = circle.radius || 0.2;
+
+  if (distance < minDist && distance > 0) {
+    return { nx: distX / distance, ny: distY / distance, overlap: minDist - distance };
+  }
+  if (distance === 0) {
+    return { nx: 1, ny: 0, overlap: minDist };
+  }
+  return null;
+}
+
+function getBoxBoxCollision(boxA, boxB) {
+  const halfWA = boxA.width / 2;
+  const halfHA = boxA.height / 2;
+  const halfWB = boxB.width / 2;
+  const halfHB = boxB.height / 2;
+
+  const dx = boxB.pos.x - boxA.pos.x;
+  const dy = boxB.pos.y - boxA.pos.y;
+
+  const overlapX = (halfWA + halfWB) - Math.abs(dx);
+  if (overlapX <= 0) return null;
+
+  const overlapY = (halfHA + halfHB) - Math.abs(dy);
+  if (overlapY <= 0) return null;
+
+  if (overlapX < overlapY) {
+    return { nx: dx > 0 ? 1 : -1, ny: 0, overlap: overlapX };
+  } else {
+    return { nx: 0, ny: dy > 0 ? 1 : -1, overlap: overlapY };
   }
 }
 /**
