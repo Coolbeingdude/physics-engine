@@ -124,7 +124,7 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       const dist = Math.hypot(dx, dy);
 
       const restLength = sp.restLength || 1.5;
-      const k = sp.k || 350;        // Higher stiffness (was 50)
+      const k = sp.k || 50;        
       const damping = sp.damping || 0.2; // Very low damping (was 2)
 
       const delta = dist - restLength;
