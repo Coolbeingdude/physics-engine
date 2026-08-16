@@ -1,89 +1,79 @@
+// --- tension.js --- Standalone Tension & Cable Dynamics Module
+
 /**
- * Calculates string tension force between two points/particles
- * @param {Vector2D} posA - Position of Node A (meters)
- * @param {Vector2D} posB - Position of Node B (meters)
- * @param {Vector2D} velA - Velocity of Node A (m/s)
- * @param {Vector2D} velB - Velocity of Node B (m/s)
- * @param {number} stringLength - Unstretched length L0 (meters)
- * @param {number} stiffness - High stiffness constant for inextensible string feel (e.g. 200 - 500 N/m)
- * @param {number} damping - Damping along the string to stop jitter (e.g. 2.0 - 5.0)
- * @returns {Object} Forces { f1, f2 } acting on Node A and Node B
+ * Safe Hypotenuse Helper to prevent 0-length or NaN vector dimensions
+ * @param {number} dx 
+ * @param {number} dy 
+ * @returns {number}
  */
+function safeHypot(dx, dy) {
+  const dist = Math.hypot(dx, dy);
+  return (isNaN(dist) || dist === 0) ? 0.0001 : dist;
+}
+
 /**
- * Calculates continuous string tension over a pulley
+ * Calculates continuous string or pulley-rope tension force with NaN protection and force clamping.
+ * 
+ * @param {Object} posA - Position of Node A {x, y} (meters)
+ * @param {Object} posB - Position of Node B {x, y} (meters)
+ * @param {Object} velA - Velocity of Node A {x, y} (m/s)
+ * @param {Object} velB - Velocity of Node B {x, y} (m/s)
+ * @param {number} restLen - Unstretched length L0 (meters)
+ * @param {number} stiffness - Stiffness constant for inextensible feel (e.g. 200 - 800 N/m)
+ * @param {number} damping - Damping along the string to stop jitter (e.g. 2.0 - 10.0)
+ * @param {Object} [pulPos] - Optional position of Pulley {x, y}
+ * @returns {{ f1: {x: number, y: number}, f2: {x: number, y: number} }} Forces acting on Node A and Node B
  */
-/**
- * Calculates continuous string tension over a pulley or direct connection
- */
-/**
- * Calculates continuous string or pulley-rope tension force with high damping.
- */
-// --- physics.js --- (Updated getStringTension with NaN and Zero-Length Protection)
+function getStringTension(posA, posB, velA, velB, restLen, stiffness, damping, pulPos) {
+  let d1x, d1y, len1, d2x, d2y, len2, totalLen;
 
-function getStringTension(posA, posB, velA, velB, totalRestLength, stiffness = 2000, damping = 35, pulPos = null) {
-  const zeroForce = { f1: new Vector2D(0, 0), f2: new Vector2D(0, 0), tension: 0 };
-  
-  if (!posA || !posB || isNaN(posA.x) || isNaN(posA.y) || isNaN(posB.x) || isNaN(posB.y)) {
-    return zeroForce;
-  }
+  if (pulPos) {
+    d1x = pulPos.x - posA.x;
+    d1y = pulPos.y - posA.y;
+    len1 = safeHypot(d1x, d1y);
 
-  let currentTotalLength = 0;
-  let dirA = { x: 0, y: 0 };
-  let dirB = { x: 0, y: 0 };
-  let rateOfChange = 0;
+    d2x = posB.x - pulPos.x;
+    d2y = posB.y - pulPos.y;
+    len2 = safeHypot(d2x, d2y);
 
-  const vA = (velA && !isNaN(velA.x) && !isNaN(velA.y)) ? velA : { x: 0, y: 0 };
-  const vB = (velB && !isNaN(velB.x) && !isNaN(velB.y)) ? velB : { x: 0, y: 0 };
-
-  if (pulPos && !isNaN(pulPos.x) && !isNaN(pulPos.y)) {
-    const dx1 = pulPos.x - posA.x;
-    const dy1 = pulPos.y - posA.y;
-    const len1 = Math.hypot(dx1, dy1);
-    
-    // **CRITICAL SAFEGUARD:** Prevent division by zero if particle overlaps pulley
-    if (len1 === 0 || isNaN(len1)) return zeroForce;
-    dirA = { x: dx1 / len1, y: dy1 / len1 };
-
-    const dx2 = posB.x - pulPos.x;
-    const dy2 = posB.y - pulPos.y;
-    const len2 = Math.hypot(dx2, dy2);
-    
-    if (len2 === 0 || isNaN(len2)) return zeroForce;
-    dirB = { x: -dx2 / len2, y: -dy2 / len2 };
-
-    currentTotalLength = len1 + len2;
-
-    const vRel1 = vA.x * dirA.x + vA.y * dirA.y;
-    const vRel2 = vB.x * (-dirB.x) + vB.y * (-dirB.y);
-    rateOfChange = vRel1 + vRel2;
+    totalLen = len1 + len2;
   } else {
-    const dx = posB.x - posA.x;
-    const dy = posB.y - posA.y;
-    const len = Math.hypot(dx, dy);
-    
-    if (len === 0 || isNaN(len)) return zeroForce;
-    
-    dirA = { x: dx / len, y: dy / len };
-    dirB = { x: -dirA.x, y: -dirA.y };
-    currentTotalLength = len;
-
-    const relVx = vB.x - vA.x;
-    const relVy = vB.y - vA.y;
-    rateOfChange = relVx * dirA.x + relVy * dirA.y;
+    d1x = posB.x - posA.x;
+    d1y = posB.y - posA.y;
+    totalLen = safeHypot(d1x, d1y);
   }
 
-  const deltaL = Math.max(0, currentTotalLength - totalRestLength);
-  
-  // High stiffness + strong damping to absorb jerky momentum changes
-  const rawTension = stiffness * deltaL + damping * rateOfChange;
-  const tensionMag = Math.max(0, isNaN(rawTension) ? 0 : rawTension);
-
-  const f1 = new Vector2D(dirA.x * tensionMag, dirA.y * tensionMag);
-  const f2 = new Vector2D(-dirB.x * tensionMag, -dirB.y * tensionMag);
-
-  if (isNaN(f1.x) || isNaN(f1.y) || isNaN(f2.x) || isNaN(f2.y)) {
-    return zeroForce;
+  // Slack condition: no force if cable length is less than or equal to rest length
+  if (totalLen <= restLen) {
+    return { f1: { x: 0, y: 0 }, f2: { x: 0, y: 0 } };
   }
 
-  return { f1, f2, tension: tensionMag };
+  // Cap max delta stretch (2.0 meters max) and force magnitude (5000 N) to prevent exponential explosion
+  const delta = Math.min(totalLen - restLen, 2.0); 
+  const forceMag = Math.min(stiffness * delta, 5000);
+
+  if (pulPos) {
+    const n1x = d1x / len1;
+    const n1y = d1y / len1;
+    const n2x = d2x / len2;
+    const n2y = d2y / len2;
+
+    return {
+      f1: { x: n1x * forceMag - velA.x * damping, y: n1y * forceMag - velA.y * damping },
+      f2: { x: -n2x * forceMag - velB.x * damping, y: -n2y * forceMag - velB.y * damping }
+    };
+  } else {
+    const nx = d1x / totalLen;
+    const ny = d1y / totalLen;
+
+    return {
+      f1: { x: nx * forceMag - velA.x * damping, y: ny * forceMag - velA.y * damping },
+      f2: { x: -nx * forceMag - velB.x * damping, y: -ny * forceMag - velB.y * damping }
+    };
+  }
+}
+
+// Module export support (Node.js / ES6 / Browser global fallback)
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { getStringTension, safeHypot };
 }
