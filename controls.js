@@ -6,11 +6,6 @@ let draggedParticle = null;
 let dragOffset = { x: 0, y: 0 };
 const keysPressed = {};
 
-// --- PANNING STATE ---
-window.cameraOffset = { x: 0, y: 0 };
-
-let panStart = { x: 0, y: 0 };
-
 let connectionStep = 0; 
 let pendingNodeA = null;
 let pendingPulleys = []; 
@@ -40,7 +35,7 @@ window.setActiveTool = function(toolName) {
   });
 
   const canvas = document.getElementById('canvas');
-  if (canvas && !isPanning) { // Don't override pan cursor
+  if (canvas) {
     if (activeTool === 'interact') canvas.style.cursor = 'grab';
     else if (activeTool === 'edit') canvas.style.cursor = 'help';
     else canvas.style.cursor = 'crosshair';
@@ -51,11 +46,11 @@ window.setActiveTool = function(toolName) {
 window.updateTrayUI = function() {
   if (typeof renderObjectListPanel === 'function') {
     const sceneObjects = {
-      particles: window.particles || (typeof particles !== 'undefined' ? particles : []),
-      boxes:     window.boxes     || (typeof boxes     !== 'undefined' ? boxes     : []),
-      pulleys:   window.pulleys   || (typeof pulleys   !== 'undefined' ? pulleys   : []),
-      springs:   window.springs   || (typeof springs   !== 'undefined' ? springs   : []),
-      strings:   window.strings   || (typeof strings   !== 'undefined' ? strings   : [])
+      particles: window.physicsObjects?.particles || [],
+      boxes:     window.physicsObjects?.boxes     || [],
+      pulleys:   window.physicsObjects?.pulleys   || [],
+      springs:   window.physicsObjects?.springs   || [],
+      strings:   window.physicsObjects?.strings   || []
     };
     renderObjectListPanel(sceneObjects);
   }
@@ -92,10 +87,8 @@ function filterConnections(target, springs, strings) {
     if (isTarget(strings[i].nodeA) || isTarget(strings[i].nodeB) || strings[i].pulley === target || isTargetInArray(strings[i].pulleys, target)) strings.splice(i, 1);
   }
 }
-// --- REMOVE window.cameraOffset and panStart from top of controls.js ---
 
 function setupControls(canvas, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
-  const PPM = 100;
   if (typeof setupInspectorUI === 'function') setupInspectorUI();
 
   window.physicsObjects = { particles, springs, strings, boxes, pulleys };
@@ -129,7 +122,6 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('mousedown', (e) => {
-    // Panning is handled completely by main.js now
     if (e.button === 1 || e.button === 2) return; 
 
     const mousePos = getMouseMeters(e);
@@ -141,14 +133,12 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
     }
 
     if (activeTool === 'edit') {
-      // Objects check first (they take priority)
       for (let p of particles) if (getDistance(mousePos, p.pos) <= (p.radius || 0.2)) return openInspectorForObject(p, 'particle');
       for (let b of boxes) if (hitTest(mousePos, b, 'box')) return openInspectorForObject(b, 'box');
       for (let pul of pulleys) if (getDistance(mousePos, pul.pos) <= pul.radius) return openInspectorForObject(pul, 'pulley');
       for (let sp of springs) if (hitTest(mousePos, sp, 'spring')) return openInspectorForObject(sp, 'spring');
       for (let str of strings) if (hitTest(mousePos, str, 'string')) return openInspectorForObject(str, 'string');
       
-      // Ground checks last with a comfortable 0.3m buffer
       if (Math.abs(mousePos.y - ground.y) <= 0.3) return openInspectorForObject(ground, 'ground');
       return;
     }

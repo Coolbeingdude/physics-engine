@@ -1,6 +1,7 @@
 /**
  * Master Physics Sub-stepping Integrator
  */
+
 /**
  * Comprehensive NaN and undefined object sanitizer
  */
@@ -20,7 +21,7 @@ function sanitizeBody(obj) {
   if (typeof obj.omega !== 'number' || isNaN(obj.omega)) obj.omega = 0;
 }
 
- /**
+/**
  * Resolves pairwise impulse collisions between dynamic & static bodies
  */
 function resolveCollision(bodyA, bodyB) {
@@ -65,7 +66,17 @@ function resolveCollision(bodyA, bodyB) {
   const velAlongNormal = relVelX * nx + relVelY * ny;
 
   if (velAlongNormal < 0) {
-    const e = 0.3; // bounciness
+    // Calculate combined restitution (bounciness)
+    const restA = bodyA.restitution !== undefined ? bodyA.restitution : 0.5;
+    const restB = bodyB.restitution !== undefined ? bodyB.restitution : 0.5;
+    let e = Math.min(restA, restB); 
+
+    // FIX: Compensate for mass-splitting so dynamic-dynamic collisions 
+    // match the punchiness of infinite-mass ground collisions.
+    if (invMassA > 0 && invMassB > 0) {
+      e = Math.min(1.0, e * 1.414); // Scales up dynamic restitution to balance energy sharing
+    }
+
     const j = -(1 + e) * velAlongNormal / totalInvMass;
 
     if (invMassA > 0) {
@@ -78,6 +89,7 @@ function resolveCollision(bodyA, bodyB) {
     }
   }
 }
+
 function getCollisionData(bodyA, bodyB) {
   const isBoxA = !!bodyA.width;
   const isBoxB = !!bodyB.width;
@@ -152,13 +164,13 @@ function getBoxBoxCollision(boxA, boxB) {
     return { nx: 0, ny: dy > 0 ? 1 : -1, overlap: overlapY };
   }
 }
+
 /**
  * Master Physics Sub-stepping Integrator
  */
 function stepPhysics(dt, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
   const subSteps = 8;
   const subDt = dt / subSteps;
-  const safeSubDt = subDt > 0.000001 ? subDt : 0.000001; 
   
   const gravityAcc = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
 
@@ -193,7 +205,7 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
 
       const restLength = sp.restLength || 1.5;
       const k = sp.k || 50;        
-      const damping = sp.damping || 0.2; // Very low damping (was 2)
+      const damping = sp.damping || 0.2;
 
       const delta = dist - restLength;
       const nx = dist > 0 ? dx / dist : 0;
@@ -230,8 +242,8 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       const velA = nodeA.vel || { x: 0, y: 0 };
       const velB = nodeB.vel || { x: 0, y: 0 };
       const restLen = str.length || str.restLength || 2.0;
-      const stiffness = str.stiffness || 350;        // Higher stiffness (was 50)
-      const damping = str.damping || 0.2; // Very low damping (was 2)
+      const stiffness = str.stiffness || 350;        
+      const damping = str.damping || 0.2;
 
       const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
       const pulPos = pulley ? (pulley.pos || pulley) : null;
@@ -282,7 +294,6 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       }
 
       if (currentLen > restLen) {
-        // FIX 1: Hard clamp the constraint error so it can never infinitely balloon
         let error = currentLen - restLen;
         error = Math.min(error, 5.0); 
 
@@ -302,7 +313,6 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
               posA.y += n1y * error * (invMassA / totalInvMass);
             }
             if (invMassB > 0) {
-              // FIX 2: Corrected += to -= (Node B must be pulled TOWARDS the pulley)
               posB.x -= n2x * error * (invMassB / totalInvMass);
               posB.y -= n2y * error * (invMassB / totalInvMass);
             }
@@ -334,8 +344,6 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       obj.vel.x += ax * subDt;
       obj.vel.y += ay * subDt;
 
-      // FIX 3: Clamp the velocity BEFORE we update the position! 
-      // If F=ma generates a massive velocity, this stops the position from being ruined.
       const maxSpeed = 50.0;
       const speed = Math.hypot(obj.vel.x, obj.vel.y);
       if (speed > maxSpeed || isNaN(speed)) {
@@ -367,7 +375,11 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
           obj.pos.y = ground.y - halfH;
 
           if (obj.vel.y > 0) {
-            obj.vel.y = -obj.vel.y * (ground.restitution ?? 0.3);
+            const restObj = obj.restitution !== undefined ? obj.restitution : 0.5;
+            const restGround = ground.restitution !== undefined ? ground.restitution : 0.3;
+            const e = Math.min(restObj, restGround);
+
+            obj.vel.y = -obj.vel.y * e;
             if (Math.abs(obj.vel.y) < 0.05) obj.vel.y = 0;
           }
 

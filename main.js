@@ -24,6 +24,7 @@ let isPanning = false;
 // Global helper: Automatically adjusts raw viewport coordinates (e.clientX/Y) 
 // relative to the canvas and converts them into world meters.
 window.getScreenToWorld = function(clientX, clientY) {
+  if (!canvas) return { x: 0, y: 0 };
   const rect = canvas.getBoundingClientRect();
   const canvasX = clientX - rect.left;
   const canvasY = clientY - rect.top;
@@ -94,9 +95,11 @@ function setupCameraControls() {
         camera.y -= e.movementY / camera.zoom;
     }
   });
+
   window.addEventListener('blur', () => {
-  isPanning = false;
+    isPanning = false;
   });
+
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
@@ -126,9 +129,15 @@ function gameLoop(currentTime) {
   // Draw scene
   render();
 
-  // Update UI side panel readouts
-  if (typeof updateTrayValues === 'function') {
+  // Update UI side panel & active modal readouts in real-time
+  if (typeof window.updateTrayUI === 'function') {
+    window.updateTrayUI();
+  } else if (typeof updateTrayValues === 'function') {
     updateTrayValues(particles, boxes, pulleys, springs, strings);
+  }
+
+  if (typeof window.updateInspectorUI === 'function') {
+    window.updateInspectorUI();
   }
 
   requestAnimationFrame(gameLoop);

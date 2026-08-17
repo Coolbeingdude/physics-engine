@@ -25,6 +25,9 @@ function setupInspectorUI() {
       const frictionVal = getVal('prop-friction');
       if (!isNaN(frictionVal)) item.friction = Math.max(0, Math.min(1, frictionVal));
 
+      const restitutionVal = getVal('prop-restitution');
+      if (!isNaN(restitutionVal)) item.restitution = Math.max(0, Math.min(1, restitutionVal));
+
       if (type === 'particle' || type === 'box') {
         const isAnchored = document.getElementById('prop-anchored')?.checked;
         if (isAnchored !== undefined) {
@@ -78,6 +81,7 @@ function openInspectorForObject(obj, type) {
 
   let html = '';
   const objFriction = obj.friction !== undefined ? obj.friction : 0.3;
+  const objRestitution = obj.restitution !== undefined ? obj.restitution : 0.5;
 
   if (type === 'particle' || type === 'box') {
     html += makeField('Mass (kg):', 'prop-mass', obj.mass, 0.1, 0.1);
@@ -85,6 +89,7 @@ function openInspectorForObject(obj, type) {
     if (type === 'box') html += makeField('Width (m):', 'prop-width', obj.width, 0.1, 0.1) + makeField('Height (m):', 'prop-height', obj.height, 0.1, 0.1);
     html += makeField('Pos X (m):', 'prop-posx', obj.pos?.x) + makeField('Pos Y (m):', 'prop-posy', obj.pos?.y);
     html += makeField('Friction (0-1):', 'prop-friction', objFriction, 0.05, 0);
+    html += makeField('Bounciness (0-1):', 'prop-restitution', objRestitution, 0.05, 0);
     
     html += `<label style="display:flex; align-items:center; gap:8px; margin-top:6px; cursor:pointer;" onclick="event.stopPropagation();">
         <input type="checkbox" id="prop-anchored" ${obj.isAnchored ? 'checked' : ''} style="accent-color:#e74c3c; width:16px; height:16px;">
