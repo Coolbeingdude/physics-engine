@@ -203,6 +203,25 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   window.setActiveTool('interact');
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // Reuse the existing mouse interaction path for touch screens.
+  const touchPoint = (event) => event.touches[0] || event.changedTouches[0];
+  canvas.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1) return;
+    event.preventDefault();
+    const point = touchPoint(event);
+    canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: point.clientX, clientY: point.clientY, button: 0 }));
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (event) => {
+    if (event.touches.length !== 1) return;
+    event.preventDefault();
+    const point = touchPoint(event);
+    canvas.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: point.clientX, clientY: point.clientY, button: 0 }));
+  }, { passive: false });
+  canvas.addEventListener('touchend', (event) => {
+    event.preventDefault();
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+  }, { passive: false });
+
   window.addEventListener('keydown', (e) => {
     const key = e.key.toLowerCase();
     if (!['w', 'a', 's', 'd'].includes(key)) return;

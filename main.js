@@ -52,10 +52,12 @@ window.getScreenToWorld = function(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const canvasX = clientX - rect.left;
   const canvasY = clientY - rect.top;
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
 
   return {
-    x: (((canvasX - canvas.width / 2) / camera.zoom) + camera.x) / PPM,
-    y: (camera.y - ((canvasY - canvas.height / 2) / camera.zoom)) / PPM
+    x: (((canvasX * scaleX - canvas.width / 2) / camera.zoom) + camera.x) / PPM,
+    y: (camera.y - ((canvasY * scaleY - canvas.height / 2) / camera.zoom)) / PPM
   };
 };
 
