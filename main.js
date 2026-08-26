@@ -12,6 +12,28 @@ const boxes = [];
 const pulleys = [];
 
 let lastTime = performance.now();
+let isSimulationPaused = false;
+let timeScale = 1;
+let simulationTime = 0;
+const stateHistory = [];
+const MAX_HISTORY_STATES = 3600; // Keep about 60 seconds at 60 snapshots per second
+let historyCursor = -1;
+let timelineDebugEnabled = true;
+
+function logTimeline(event, details = {}) {
+  if (!timelineDebugEnabled) return;
+  console.debug('[Timeline]', event, {
+    simulationTime: Number(simulationTime.toFixed(3)),
+    timeScale,
+    paused: isSimulationPaused,
+    historyLength: stateHistory.length,
+    historyCursor,
+    historyWindowSeconds: MAX_HISTORY_STATES / 60,
+    oldestAvailableTime: stateHistory[0]?.time ?? null,
+    newestAvailableTime: stateHistory[stateHistory.length - 1]?.time ?? null,
+    ...details
+  });
+}
 
 // Camera State & Helpers
 const camera = {
@@ -124,10 +146,13 @@ function gameLoop(currentTime) {
   let dt = (currentTime - lastTime) / 1000;
   lastTime = currentTime;
   dt = Math.min(dt, 0.05);
+  const simulationDt = dt * timeScale;
 
   // Step physics simulation
-  if (typeof stepPhysics === 'function') {
-    stepPhysics(dt, ground, particles, springs, strings, boxes, pulleys);
+  if (!isSimulationPaused && typeof stepPhysics === 'function') {
+    captureSimulationState();
+    stepPhysics(simulationDt, ground, particles, springs, strings, boxes, pulleys);
+    simulationTime += simulationDt;
   }
 
   logStringConnectedObjects(strings, 30); // Logs every 30 frames (~0.5s)
@@ -523,3 +548,127 @@ function logStringConnectedObjects(strings, interval = 30) {
     console.table(loggedData);
   }
 }
+
+window.toggleSimulationPause = function() {
+  isSimulationPaused = !isSimulationPaused;
+  const button = document.getElementById('pause-btn');
+  if (button) button.textContent = isSimulationPaused ? 'Resume' : 'Pause';
+  logTimeline(isSimulationPaused ? 'paused' : 'resumed');
+};
+
+function captureSimulationState() {
+  if (historyCursor < stateHistory.length - 1) {
+    logTimeline('branch-created', { discardedStates: stateHistory.length - historyCursor - 1 });
+    stateHistory.splice(historyCursor + 1);
+  }
+  stateHistory.push({
+    time: simulationTime,
+    particles: particles.map(captureBodyState),
+    boxes: boxes.map(captureBodyState)
+  });
+  if (stateHistory.length > MAX_HISTORY_STATES) stateHistory.shift();
+  historyCursor = stateHistory.length - 1;
+  if (historyCursor % 30 === 0) logTimeline('snapshot-captured', { snapshotTime: stateHistory[historyCursor].time });
+}
+
+function captureBodyState(body) {
+  return {
+    x: body.pos.x,
+    y: body.pos.y,
+    vx: body.vel?.x || 0,
+    vy: body.vel?.y || 0,
+    angle: body.angle || 0,
+    omega: body.omega || 0
+  };
+}
+
+function restoreBodyState(body, state) {
+  body.pos.x = state.x;
+  body.pos.y = state.y;
+  if (body.vel) {
+    body.vel.x = state.vx;
+    body.vel.y = state.vy;
+  }
+  if (typeof body.angle === 'number') body.angle = state.angle;
+  if (typeof body.omega === 'number') body.omega = state.omega;
+}
+
+function restoreSimulationState(state) {
+  particles.forEach((body, index) => state.particles[index] && restoreBodyState(body, state.particles[index]));
+  boxes.forEach((body, index) => state.boxes[index] && restoreBodyState(body, state.boxes[index]));
+  simulationTime = state.time;
+}
+
+window.setTimeScale = function(value) {
+  const previousScale = timeScale;
+  timeScale = Math.max(0.1, Math.min(Number(value) || 1, 4));
+  const output = document.getElementById('time-scale-val');
+  if (output) output.textContent = `${timeScale.toFixed(1)}x`;
+  logTimeline('time-scale-changed', { previousScale, newScale: timeScale });
+};
+
+window.rewindSimulation = function(seconds = 1) {
+  isSimulationPaused = true;
+  const previousTime = simulationTime;
+  const targetTime = simulationTime - Math.max(0, seconds);
+  let targetIndex = historyCursor;
+  while (targetIndex > 0 && stateHistory[targetIndex].time > targetTime) {
+    targetIndex--;
+  }
+  if (stateHistory[targetIndex] && targetIndex < historyCursor) {
+    historyCursor = targetIndex;
+    restoreSimulationState(stateHistory[targetIndex]);
+    const clampedToOldest = targetIndex === 0 && targetTime < stateHistory[0].time;
+    logTimeline(clampedToOldest ? 'rewound-clamped-to-oldest' : 'rewound', {
+      requestedSeconds: seconds,
+      previousTime,
+      requestedTime: targetTime,
+      restoredTime: simulationTime,
+      restoredIndex: targetIndex
+    });
+  } else if (stateHistory[0] && historyCursor === 0) {
+    logTimeline('rewind-at-oldest-state', { requestedSeconds: seconds, oldestAvailableTime: stateHistory[0].time });
+  } else {
+    logTimeline('rewind-unavailable', { requestedSeconds: seconds, targetTime });
+  }
+  const button = document.getElementById('pause-btn');
+  if (button) button.textContent = 'Resume';
+};
+
+window.stepSimulation = function(seconds = 1) {
+  isSimulationPaused = true;
+  const previousTime = simulationTime;
+  const steps = Math.max(1, Math.round(Math.min(seconds, 10) * 60));
+  for (let step = 0; step < steps; step++) {
+    captureSimulationState();
+    stepPhysics(1 / 60, ground, particles, springs, strings, boxes, pulleys);
+    simulationTime += 1 / 60;
+  }
+  render();
+  logTimeline('stepped-forward', { requestedSeconds: seconds, steps, previousTime, newTime: simulationTime });
+};
+
+window.clearSimulationHistory = function() {
+  stateHistory.length = 0;
+  historyCursor = -1;
+  simulationTime = 0;
+  logTimeline('history-cleared');
+};
+
+window.setTimelineDebug = function(enabled) {
+  timelineDebugEnabled = Boolean(enabled);
+  console.info('[Timeline] debug logging', timelineDebugEnabled ? 'enabled' : 'disabled');
+};
+
+window.getTimelineDebugState = function() {
+  return {
+    simulationTime,
+    timeScale,
+    paused: isSimulationPaused,
+    historyLength: stateHistory.length,
+    historyCursor,
+    historyWindowSeconds: MAX_HISTORY_STATES / 60,
+    oldestSnapshotTime: stateHistory[0]?.time ?? null,
+    newestSnapshotTime: stateHistory[stateHistory.length - 1]?.time ?? null
+  };
+};

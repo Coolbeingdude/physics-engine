@@ -425,6 +425,7 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
   document.getElementById('reset-btn')?.addEventListener('click', () => {
     particles.length = springs.length = strings.length = boxes.length = pulleys.length = 0;
     selectedObjects.splice(0, selectedObjects.length);
+    if (typeof window.clearSimulationHistory === 'function') window.clearSimulationHistory();
     updateTrayUI();
   });
 
@@ -770,3 +771,15 @@ document.getElementById('toggle-com-btn')?.addEventListener('click', (event) => 
   showCenterOfMass = !showCenterOfMass;
   event.currentTarget.textContent = showCenterOfMass ? 'Hide COM' : 'Show COM';
 });
+
+document.getElementById('pause-btn')?.addEventListener('click', () => {
+  if (typeof window.toggleSimulationPause === 'function') window.toggleSimulationPause();
+});
+
+document.getElementById('time-scale-slider')?.addEventListener('input', (event) => {
+  if (typeof window.setTimeScale === 'function') window.setTimeScale(event.target.value);
+});
+document.getElementById('rewind-1-btn')?.addEventListener('click', () => window.rewindSimulation(1));
+document.getElementById('rewind-5-btn')?.addEventListener('click', () => window.rewindSimulation(5));
+document.getElementById('forward-1-btn')?.addEventListener('click', () => window.stepSimulation(1));
+document.getElementById('forward-5-btn')?.addEventListener('click', () => window.stepSimulation(5));

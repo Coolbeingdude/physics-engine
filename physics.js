@@ -171,12 +171,11 @@ function getBoxBoxCollision(boxA, boxB) {
 function stepPhysics(dt, ground, particles = [], springs = [], strings = [], boxes = [], pulleys = []) {
   const subSteps = 8;
   const subDt = dt / subSteps;
+  const allDynamic = [...particles, ...boxes];
   
   const gravityAcc = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
 
   for (let s = 0; s < subSteps; s++) {
-    const allDynamic = [...particles, ...boxes];
-
     // 1. Sanitize, Reset Forces & Apply Gravity
     for (let obj of allDynamic) {
       if (!obj) continue;
