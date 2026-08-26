@@ -7,6 +7,7 @@ class Box {
     this.acc = typeof Vector2D === 'function' ? new Vector2D(0, 0) : { x: 0, y: 0 };
     this.force = typeof Vector2D === 'function' ? new Vector2D(0, 0) : { x: 0, y: 0 };
     this.collides = true; // Add this property to your classes
+    this.isBox = true;
     this.width = width;
     this.height = height;
     this.mass = Math.max(0.1, mass);

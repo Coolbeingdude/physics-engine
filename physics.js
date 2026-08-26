@@ -185,16 +185,27 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
 
       obj.force.x = 0;
       obj.force.y = 0;
+      obj._stringTensionForce = { x: 0, y: 0 };
 
       if (obj.isAnchored || obj.isDragging) continue;
 
       const m = obj.mass || 1;
-      obj.force.y += m * gravityAcc;
+      obj.force.y -= m * gravityAcc;
     }
 
     // 1.5 Apply Wind Forces
     if (typeof applyWindToAll === 'function') {
       applyWindToAll(allDynamic, 1.0);
+    }
+
+    // 1.55 Apply WASD force only to the selected object
+    if (typeof applyAppliedForceToBody === 'function' && typeof getSelectedPhysicsObject === 'function') {
+      applyAppliedForceToBody(getSelectedPhysicsObject());
+    }
+
+    // 1.6 Apply velocity-dependent air and fluid resistance
+    if (typeof applyResistanceToAll === 'function') {
+      applyResistanceToAll(allDynamic);
     }
 
     // 2. Solve Spring Hooke's Law Forces
@@ -276,10 +287,10 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
           halfH = Math.abs(halfW * Math.sin(angle)) + Math.abs(hH * Math.cos(angle));
         }
 
-        if (obj.pos.y + halfH >= ground.y) {
-          obj.pos.y = ground.y - halfH;
+        if (obj.pos.y - halfH <= ground.y) {
+          obj.pos.y = ground.y + halfH;
 
-          if (obj.vel.y > 0) {
+          if (obj.vel.y < 0) {
             const restObj = obj.restitution !== undefined ? obj.restitution : 0.5;
             const restGround = ground.restitution !== undefined ? ground.restitution : 0.3;
             const e = Math.min(restObj, restGround);
@@ -288,7 +299,9 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
             if (Math.abs(obj.vel.y) < 0.05) obj.vel.y = 0;
           }
 
-          const friction = ground.friction ?? 0.3;
+          const objectFriction = obj.friction ?? 0.3;
+          const surfaceFriction = ground.friction ?? 0.3;
+          const friction = Math.min(1, (objectFriction + surfaceFriction) / 2);
           obj.vel.x *= (1 - friction);
 
           if (isBox && typeof obj.omega === 'number') {
@@ -304,7 +317,7 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
             }
           } else if (typeof obj.omega === 'number') {
             const r = obj.radius || halfH;
-            obj.omega += (obj.vel.x / r) * (ground.rollingFriction ?? 0.1);
+            obj.omega += (obj.vel.x / r) * (obj.rollingFriction ?? ground.rollingFriction ?? 0.1);
             obj.omega *= (1 - friction);
           }
         }

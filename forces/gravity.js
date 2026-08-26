@@ -13,5 +13,5 @@ function getGravityForce(body) {
   const g = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
   const mass = body.mass || 1;
   
-  return new Vector2D(0, mass * g);
+  return new Vector2D(0, -mass * g);
 }

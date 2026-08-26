@@ -198,14 +198,22 @@
             <label>Primary Tools:</label>
             <div style="display: flex; gap: 8px;">
                 <button id="btn-interact" class="tool-btn">🖐 Interact</button>
+                <button id="btn-select" class="tool-btn">⬚ Select</button>
                 <button id="btn-edit" class="tool-btn">⚙️ Edit</button>
                 <button id="btn-remove" class="tool-btn">🗑️ Delete</button>
             </div>
+            <label for="selection-mode" style="margin-top:8px;">Selection Mode:</label>
+            <select id="selection-mode">
+                <option value="single">Single Click</option>
+                <option value="rectangle">Rectangle</option>
+                <option value="all">All Objects</option>
+            </select>
         </div>
 
         <div class="control-group">
             <label for="force-slider">Applied Force: <span id="force-val">15</span> N</label>
-            <input type="range" id="force-slider" min="5" max="100" step="5" value="15">
+            <input type="range" id="force-slider" min="0" max="100" step="5" value="15">
+            <small style="color:#aaa;">Use W A S D on selected object</small>
         </div>
 
         <div class="control-group">
@@ -230,6 +238,16 @@
         </div>
 
         <div class="control-group">
+            <label for="air-resistance-slider">Air Resistance: <span id="air-resistance-val">0.08</span></label>
+            <input type="range" id="air-resistance-slider" min="0" max="1" step="0.01" value="0.08">
+        </div>
+
+        <div class="control-group">
+            <label for="viscosity-slider">Fluid Viscosity: <span id="viscosity-val">0</span></label>
+            <input type="range" id="viscosity-slider" min="0" max="10" step="0.1" value="0">
+        </div>
+
+        <div class="control-group">
             <label for="mass-slider">Mass (m): <span id="mass-val">2.0</span> kg</label>
             <input type="range" id="mass-slider" min="0.5" max="10" step="0.5" value="2.0">
         </div>
@@ -239,9 +257,24 @@
             <input type="range" id="stiffness-slider" min="10" max="300" step="10" value="50">
         </div>
 
+        <div class="control-group">
+            <label for="friction-slider">Friction: <span id="friction-val">0.3</span></label>
+            <input type="range" id="friction-slider" min="0" max="1" step="0.05" value="0.3">
+        </div>
+
         <!-- NEW BUTTONS -->
         <button id="btn-manual">📖 Help</button>
+        <button id="generate-fbd-btn" style="background:#10b981;">Generate FBD</button>
+        <button id="toggle-com-btn" style="background:#eab308;">Hide COM</button>
         <button id="reset-btn">Clear All</button>
+    </div>
+
+    <div id="fbd-modal" style="display:none; position:fixed; inset:5%; background:#18202b; color:#fff; padding:20px; border:2px solid #10b981; border-radius:10px; box-shadow:0 10px 40px rgba(0,0,0,0.8); z-index:1500; overflow:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #405064; padding-bottom:12px;">
+            <h2 style="margin:0; color:#6ee7b7;">Free Body Diagrams</h2>
+            <button id="close-fbd-btn" style="background:#555;">Close</button>
+        </div>
+        <div id="fbd-content" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:16px;"></div>
     </div>
 
     <!-- OBJECT INSPECTOR MODAL -->

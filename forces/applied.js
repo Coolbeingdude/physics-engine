@@ -18,3 +18,12 @@ function setAppliedForce(x, y) {
 function getAppliedForce() {
   return new Vector2D(appliedForceVector.x, appliedForceVector.y);
 }
+
+function applyAppliedForceToBody(bodyOrBodies) {
+  const bodies = Array.isArray(bodyOrBodies) ? bodyOrBodies : [bodyOrBodies];
+  for (const body of bodies) {
+    if (!body || body.isAnchored || body.isDragging || !body.force) continue;
+    body.force.x += appliedForceVector.x;
+    body.force.y += appliedForceVector.y;
+  }
+}

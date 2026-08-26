@@ -5,7 +5,9 @@ const windState = {
   x: 0,
   y: 0,
   enabled: true,
-  magnitude: 0
+  magnitude: 0,
+  airResistance: 0.08,
+  viscosity: 0
 };
 
 /**
@@ -36,6 +38,14 @@ function setWindByAngle(angle, magnitude) {
  */
 function setWindEnabled(enabled) {
   windState.enabled = enabled;
+}
+
+function setAirResistance(value) {
+  windState.airResistance = Math.max(0, Number(value) || 0);
+}
+
+function setFluidViscosity(value) {
+  windState.viscosity = Math.max(0, Number(value) || 0);
 }
 
 /**
@@ -95,4 +105,43 @@ function applyWindToAll(bodies, dragCoefficient = 1.0) {
       body.force.y += windForce.y;
     }
   }
+}
+
+function applyResistanceToBody(body) {
+  if (!body || body.isAnchored || body.isDragging || !body.force || !body.vel) {
+    return;
+  }
+
+  const speed = Math.hypot(body.vel.x, body.vel.y);
+  if (speed === 0) return;
+
+  let area = 1;
+  if (body.radius) {
+    area = Math.max(0.5, Math.PI * body.radius * body.radius * 2);
+  } else if (body.width && body.height) {
+    area = Math.max(0.5, body.width * body.height);
+  }
+
+  // Air drag grows with speed squared; viscosity remains proportional to speed.
+  const airDrag = windState.airResistance * area * speed;
+  const fluidDrag = windState.viscosity * speed;
+  const drag = (airDrag + fluidDrag) / speed;
+
+  body.force.x -= body.vel.x * drag;
+  body.force.y -= body.vel.y * drag;
+}
+
+function applyResistanceToAll(bodies) {
+  if (!Array.isArray(bodies)) return;
+  for (const body of bodies) applyResistanceToBody(body);
+}
+
+function getResistanceForce(body) {
+  if (!body || !body.vel) return { x: 0, y: 0 };
+  const speed = Math.hypot(body.vel.x, body.vel.y);
+  if (speed === 0) return { x: 0, y: 0 };
+  let area = body.radius ? Math.max(0.5, Math.PI * body.radius * body.radius * 2) : 1;
+  if (body.width && body.height) area = Math.max(0.5, body.width * body.height);
+  const drag = (windState.airResistance * area * speed + windState.viscosity) / speed;
+  return { x: -body.vel.x * drag, y: -body.vel.y * drag };
 }

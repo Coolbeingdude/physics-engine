@@ -23,18 +23,18 @@ function getNormalForce(obj, groundY) {
     
     // Projected half-height of a rotated bounding box
     const rotatedHalfH = Math.abs(halfW * Math.sin(angle)) + Math.abs(halfH * Math.cos(angle));
-    bottomY += rotatedHalfH;
+    bottomY -= rotatedHalfH;
   } else {
     // Circle radius
     const r = obj.radius || 0.2;
-    bottomY += r;
+    bottomY -= r;
   }
 
   // 0.05m tolerance threshold to detect resting contact cleanly
-  if (bottomY >= groundY - 0.05) {
+  if (bottomY <= groundY + 0.05) {
     const g = parseFloat(document.getElementById('gravity-slider')?.value ?? 9.81);
     const mass = obj.mass || 1;
-    return new Vector2D(0, -mass * g);
+    return new Vector2D(0, mass * g);
   }
 
   return new Vector2D(0, 0);

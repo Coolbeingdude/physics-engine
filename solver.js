@@ -101,9 +101,25 @@ function solveStringConstraints(strings) {
     const momB = { x: bodyB.mass * bodyB.vel.x, y: bodyB.mass * bodyB.vel.y };
 
     // Force vectors point inward along the rope path when taut
-    const tensionScalar = error > 0 ? Math.min(error * SPRING_K, MAX_TENSION) : 0;
+    // A taut string can carry tension even when it is not stretched. Estimate
+    // the required tension from each endpoint's force balance along the rope.
+    const externalAlongA = bodyA.force ? bodyA.force.x * firstSeg.nx + bodyA.force.y * firstSeg.ny : 0;
+    const externalAlongB = bodyB.force ? bodyB.force.x * lastSeg.nx + bodyB.force.y * lastSeg.ny : 0;
+    const stretchTension = error > 0 ? error * SPRING_K : 0;
+    const endpointIsFixed = (body) => body.isAnchored || body.isStatic || body.pin || body.isDragging;
+    const isTaut = error > SLACK_THRESHOLD;
+    const balanceTensionA = isTaut && !endpointIsFixed(bodyA) ? Math.max(0, -externalAlongA) : 0;
+    const balanceTensionB = isTaut && !endpointIsFixed(bodyB) ? Math.max(0, externalAlongB) : 0;
+    const tensionScalar = Math.min(Math.max(stretchTension, balanceTensionA, balanceTensionB), MAX_TENSION);
     const forceA = { x: firstSeg.nx * tensionScalar, y: firstSeg.ny * tensionScalar };
     const forceB = { x: -lastSeg.nx * tensionScalar, y: -lastSeg.ny * tensionScalar };
+
+    bodyA._stringTensionForce = bodyA._stringTensionForce || { x: 0, y: 0 };
+    bodyB._stringTensionForce = bodyB._stringTensionForce || { x: 0, y: 0 };
+    bodyA._stringTensionForce.x += forceA.x;
+    bodyA._stringTensionForce.y += forceA.y;
+    bodyB._stringTensionForce.x += forceB.x;
+    bodyB._stringTensionForce.y += forceB.y;
 
     bodyA.physicsMetrics = { position: { ...bodyA.pos }, velocity: { ...bodyA.vel }, acceleration: accA, momentum: momA, tensionForce: forceA };
     bodyB.physicsMetrics = { position: { ...bodyB.pos }, velocity: { ...bodyB.vel }, acceleration: accB, momentum: momB, tensionForce: forceB };
@@ -284,9 +300,25 @@ function solveStringConstraints(strings, globalGroundY = null) {
     const momA = { x: bodyA.mass * bodyA.vel.x, y: bodyA.mass * bodyA.vel.y };
     const momB = { x: bodyB.mass * bodyB.vel.x, y: bodyB.mass * bodyB.vel.y };
 
-    const tensionScalar = error > 0 ? Math.min(error * SPRING_K, MAX_TENSION) : 0;
+    // A taut string can carry tension even when it is not stretched. Estimate
+    // the required tension from each endpoint's force balance along the rope.
+    const externalAlongA = bodyA.force ? bodyA.force.x * firstSeg.nx + bodyA.force.y * firstSeg.ny : 0;
+    const externalAlongB = bodyB.force ? bodyB.force.x * lastSeg.nx + bodyB.force.y * lastSeg.ny : 0;
+    const stretchTension = error > 0 ? error * SPRING_K : 0;
+    const endpointIsFixed = (body) => body.isAnchored || body.isStatic || body.pin || body.isDragging;
+    const isTaut = error > SLACK_THRESHOLD;
+    const balanceTensionA = isTaut && !endpointIsFixed(bodyA) ? Math.max(0, -externalAlongA) : 0;
+    const balanceTensionB = isTaut && !endpointIsFixed(bodyB) ? Math.max(0, externalAlongB) : 0;
+    const tensionScalar = Math.min(Math.max(stretchTension, balanceTensionA, balanceTensionB), MAX_TENSION);
     const forceA = { x: firstSeg.nx * tensionScalar, y: firstSeg.ny * tensionScalar };
     const forceB = { x: -lastSeg.nx * tensionScalar, y: -lastSeg.ny * tensionScalar };
+
+    bodyA._stringTensionForce = bodyA._stringTensionForce || { x: 0, y: 0 };
+    bodyB._stringTensionForce = bodyB._stringTensionForce || { x: 0, y: 0 };
+    bodyA._stringTensionForce.x += forceA.x;
+    bodyA._stringTensionForce.y += forceA.y;
+    bodyB._stringTensionForce.x += forceB.x;
+    bodyB._stringTensionForce.y += forceB.y;
 
     bodyA.physicsMetrics = { position: { ...bodyA.pos }, velocity: { ...bodyA.vel }, acceleration: accA, momentum: momA, tensionForce: forceA };
     bodyB.physicsMetrics = { position: { ...bodyB.pos }, velocity: { ...bodyB.vel }, acceleration: accB, momentum: momB, tensionForce: forceB };
@@ -313,12 +345,14 @@ function solveStringConstraints(strings, globalGroundY = null) {
     if (groundY !== null && groundY !== undefined) {
       [bodyA, bodyB].forEach(body => {
         const radius = body.radius || 0.2;
-        if (body.pos.y + radius >= groundY) {
-          body.pos.y = groundY - radius;
-          if (body.vel.y > 0) {
+        if (body.pos.y - radius <= groundY) {
+          body.pos.y = groundY + radius;
+          if (body.vel.y < 0) {
             body.vel.y *= -RESTITUTION; // Kill downward velocity
           }
-          body.vel.x *= 0.8; // Apply floor friction
+          const bodyFriction = body.friction ?? 0.3;
+          const surfaceFriction = 0.3;
+          body.vel.x *= 1 - Math.min(1, (bodyFriction + surfaceFriction) / 2);
         }
       });
     }

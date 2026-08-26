@@ -31,7 +31,7 @@ window.getScreenToWorld = function(clientX, clientY) {
 
   return {
     x: (((canvasX - canvas.width / 2) / camera.zoom) + camera.x) / PPM,
-    y: (((canvasY - canvas.height / 2) / camera.zoom) + camera.y) / PPM
+    y: (camera.y - ((canvasY - canvas.height / 2) / camera.zoom)) / PPM
   };
 };
 
@@ -42,10 +42,8 @@ function initApp() {
   
   ctx = canvas.getContext('2d');
 
-  // Define floor position in meters (0.5m above canvas bottom)
-  const floorYMeters = (canvas.height / PPM) - 0.5;
   ground = {
-    y: floorYMeters,
+    y: 0,
     restitution: 0.4,
     friction: 0.3,
     rollingFriction: 0.1,
@@ -54,7 +52,7 @@ function initApp() {
 
   // Set camera to look at the center of the canvas by default
   camera.x = canvas.width / 2;
-  camera.y = canvas.height / 2;
+  camera.y = canvas.height / 2 - 50;
   setupCameraControls();
 
   // Attach control UI and mouse handlers
@@ -67,6 +65,9 @@ function initApp() {
   // Setup wind force controls
   if (typeof setupWindControls === 'function') {
     setupWindControls();
+  }
+  if (typeof setupEnvironmentControls === 'function') {
+    setupEnvironmentControls();
   }
 
   lastTime = performance.now();
@@ -97,7 +98,7 @@ function setupCameraControls() {
   canvas.addEventListener("mousemove", (e) => {
     if (isPanning) {
         camera.x -= e.movementX / camera.zoom;
-        camera.y -= e.movementY / camera.zoom;
+        camera.y += e.movementY / camera.zoom;
     }
   });
 
@@ -157,40 +158,51 @@ function render() {
   // Apply Transformations
   ctx.save();
   ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.scale(camera.zoom, camera.zoom);
+  ctx.scale(camera.zoom, -camera.zoom);
   ctx.translate(-camera.x, -camera.y);
 
   // Calculate visible world boundaries for infinite grid/ground rendering
   const left = camera.x - (canvas.width / 2) / camera.zoom;
   const right = camera.x + (canvas.width / 2) / camera.zoom;
-  const top = camera.y - (canvas.height / 2) / camera.zoom;
-  const bottom = camera.y + (canvas.height / 2) / camera.zoom;
+  const top = camera.y + (canvas.height / 2) / camera.zoom;
+  const bottom = camera.y - (canvas.height / 2) / camera.zoom;
 
   // Blueprint Grid
   ctx.strokeStyle = '#1e242c';
   ctx.lineWidth = 1;
   const gridSize = 0.5 * PPM; 
   const startX = Math.floor(left / gridSize) * gridSize;
-  const startY = Math.floor(top / gridSize) * gridSize;
+  const startY = Math.floor(bottom / gridSize) * gridSize;
 
   for (let x = startX; x < right; x += gridSize) {
     ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
   }
-  for (let y = startY; y < bottom; y += gridSize) {
+  for (let y = startY; y < top; y += gridSize) {
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
   }
 
   // B. Ground Plane
   const groundYPx = ground.y * PPM;
   ctx.fillStyle = '#1a202c';
-  ctx.fillRect(left, groundYPx, right - left, bottom - groundYPx); 
-  
+  ctx.fillRect(left, bottom, right - left, groundYPx - bottom);
+
   ctx.strokeStyle = ground.color || '#38bdf8';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(left, groundYPx);
   ctx.lineTo(right, groundYPx);
   ctx.stroke();
+
+  const isSelected = (object) => typeof window.isPhysicsObjectSelected === 'function' && window.isPhysicsObjectSelected(object);
+  const drawSelectionOutline = (object, x, y, width, height) => {
+    if (!isSelected(object)) return;
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(x - width / 2, y - height / 2, width, height);
+    ctx.restore();
+  };
 
   // Anchor Marker Helper
   const drawAnchorPin = (x, y) => {
@@ -263,6 +275,7 @@ function render() {
     if (!pul || !pul.pos) continue;
     if (typeof pul.draw === 'function') {
       pul.draw(ctx, PPM);
+      if (isSelected(pul)) drawSelectionOutline(pul, pul.pos.x * PPM, pul.pos.y * PPM, pul.radius * PPM * 2.5, pul.radius * PPM * 2.5);
     } else {
       const px = pul.pos.x * PPM;
       const py = pul.pos.y * PPM;
@@ -280,6 +293,7 @@ function render() {
       ctx.arc(px, py, 4, 0, Math.PI * 2);
       ctx.fillStyle = '#f59e0b';
       ctx.fill();
+      drawSelectionOutline(pul, px, py, r * 2.5, r * 2.5);
     }
   }
 
@@ -289,6 +303,7 @@ function render() {
 
     if (typeof p.draw === 'function') {
       p.draw(ctx, PPM);
+      if (isSelected(p)) drawSelectionOutline(p, p.pos.x * PPM, p.pos.y * PPM, p.radius * PPM * 2.5, p.radius * PPM * 2.5);
     } else {
       const px = p.pos.x * PPM;
       const py = p.pos.y * PPM;
@@ -322,18 +337,9 @@ function render() {
       ctx.restore();
 
       if (p.isAnchored) drawAnchorPin(px, py);
+      drawSelectionOutline(p, px, py, r * 2.5, r * 2.5);
     }
 
-    // Draw Gravity & Normal Force Vectors
-    if (typeof drawVector === 'function' && !p.isAnchored) {
-      const pixelPos = new Vector2D(p.pos.x * PPM, p.pos.y * PPM);
-      if (typeof getGravityForce === 'function') {
-        drawVector(ctx, pixelPos, getGravityForce(p), '#ef4444', 'Fg', 2);
-      }
-      if (typeof getNormalForce === 'function') {
-        drawVector(ctx, pixelPos, getNormalForce(p, ground.y), '#10b981', 'Fn', 2);
-      }
-    }
   }
 
   // G. Render Boxes
@@ -342,6 +348,7 @@ function render() {
 
     if (typeof b.draw === 'function') {
       b.draw(ctx, PPM);
+      if (isSelected(b)) drawSelectionOutline(b, b.pos.x * PPM, b.pos.y * PPM, b.width * PPM * 1.2, b.height * PPM * 1.2);
     } else {
       const px = b.pos.x * PPM;
       const py = b.pos.y * PPM;
@@ -380,18 +387,41 @@ function render() {
       ctx.restore();
 
       if (b.isAnchored) drawAnchorPin(px, py);
+      drawSelectionOutline(b, px, py, w * 1.2, h * 1.2);
     }
 
-    // Force Vectors for Boxes
-    if (typeof drawVector === 'function' && !b.isAnchored) {
-      const pixelPos = new Vector2D(b.pos.x * PPM, b.pos.y * PPM);
-      if (typeof getGravityForce === 'function') {
-        drawVector(ctx, pixelPos, getGravityForce(b), '#ef4444', 'Fg', 2);
-      }
-      if (typeof getNormalForce === 'function') {
-        drawVector(ctx, pixelPos, getNormalForce(b, ground.y), '#10b981', 'Fn', 2);
-      }
-    }
+  }
+
+  const selectionRectangle = typeof window.getSelectionRectangle === 'function' && window.getSelectionRectangle();
+  if (selectionRectangle) {
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.fillRect(selectionRectangle.left * PPM, (selectionRectangle.top - selectionRectangle.height) * PPM, selectionRectangle.width * PPM, selectionRectangle.height * PPM);
+    ctx.strokeRect(selectionRectangle.left * PPM, (selectionRectangle.top - selectionRectangle.height) * PPM, selectionRectangle.width * PPM, selectionRectangle.height * PPM);
+    ctx.restore();
+  }
+
+  const centerOfMass = typeof window.getCenterOfMass === 'function' && window.isCenterOfMassVisible() ? window.getCenterOfMass() : null;
+  if (centerOfMass) {
+    const comX = centerOfMass.x * PPM;
+    const comY = centerOfMass.y * PPM;
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.fillStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(comX - 10, comY);
+    ctx.lineTo(comX + 10, comY);
+    ctx.moveTo(comX, comY - 10);
+    ctx.lineTo(comX, comY + 10);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(comX, comY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   ctx.restore(); 
@@ -429,46 +459,6 @@ function drawSpring(ctx, p1, p2, coils = 10, width = 10) {
   ctx.strokeStyle = '#06b6d4';
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.restore();
-}
-
-function drawVector(ctx, origin, vector, color, label, scale = 1) {
-  if (!vector) return;
-  const length = Math.hypot(vector.x, vector.y);
-  if (length < 0.01) return;
-
-  const targetX = origin.x + vector.x * scale;
-  const targetY = origin.y + vector.y * scale;
-
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 2;
-
-  ctx.beginPath();
-  ctx.moveTo(origin.x, origin.y);
-  ctx.lineTo(targetX, targetY);
-  ctx.stroke();
-
-  const angle = Math.atan2(vector.y, vector.x);
-  const headLen = 6;
-  ctx.beginPath();
-  ctx.moveTo(targetX, targetY);
-  ctx.lineTo(
-    targetX - headLen * Math.cos(angle - Math.PI / 6),
-    targetY - headLen * Math.sin(angle - Math.PI / 6)
-  );
-  ctx.lineTo(
-    targetX - headLen * Math.cos(angle + Math.PI / 6),
-    targetY - headLen * Math.sin(angle + Math.PI / 6)
-  );
-  ctx.fill();
-
-  if (label) {
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(label, targetX + 4, targetY + 4);
-  }
-
   ctx.restore();
 }
 
