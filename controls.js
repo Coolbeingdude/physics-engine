@@ -287,3 +287,36 @@ function setupControls(canvas, ground, particles = [], springs = [], strings = [
 
   updateTrayUI();
 }
+
+// --- WIND FORCE CONTROLS ---
+function setupWindControls() {
+  const windXSlider = document.getElementById('wind-x-slider');
+  const windYSlider = document.getElementById('wind-y-slider');
+  const windXVal = document.getElementById('wind-x-val');
+  const windYVal = document.getElementById('wind-y-val');
+  const windToggle = document.getElementById('wind-toggle');
+
+  if (windXSlider && typeof setWindForce === 'function') {
+    windXSlider.addEventListener('input', () => {
+      const x = parseFloat(windXSlider.value);
+      const y = parseFloat(windYSlider?.value ?? 0);
+      windXVal.textContent = x.toFixed(1);
+      setWindForce(x, y);
+    });
+  }
+
+  if (windYSlider && typeof setWindForce === 'function') {
+    windYSlider.addEventListener('input', () => {
+      const x = parseFloat(windXSlider?.value ?? 0);
+      const y = parseFloat(windYSlider.value);
+      windYVal.textContent = y.toFixed(1);
+      setWindForce(x, y);
+    });
+  }
+
+  if (windToggle && typeof setWindEnabled === 'function') {
+    windToggle.addEventListener('change', () => {
+      setWindEnabled(windToggle.checked);
+    });
+  }
+}

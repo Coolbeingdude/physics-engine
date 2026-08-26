@@ -64,6 +64,11 @@ function initApp() {
     console.warn("setupControls function missing. Check script loading order.");
   }
 
+  // Setup wind force controls
+  if (typeof setupWindControls === 'function') {
+    setupWindControls();
+  }
+
   lastTime = performance.now();
   requestAnimationFrame(gameLoop);
 }

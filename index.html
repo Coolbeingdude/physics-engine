@@ -214,6 +214,22 @@
         </div>
 
         <div class="control-group">
+            <label for="wind-x-slider">Wind X: <span id="wind-x-val">0</span> m/s²</label>
+            <input type="range" id="wind-x-slider" min="-15" max="15" step="0.5" value="0">
+        </div>
+
+        <div class="control-group">
+            <label for="wind-y-slider">Wind Y: <span id="wind-y-val">0</span> m/s²</label>
+            <input type="range" id="wind-y-slider" min="-15" max="15" step="0.5" value="0">
+        </div>
+
+        <div class="control-group">
+            <label for="wind-toggle">
+                <input type="checkbox" id="wind-toggle" checked style="cursor:pointer;"> Wind Enabled
+            </label>
+        </div>
+
+        <div class="control-group">
             <label for="mass-slider">Mass (m): <span id="mass-val">2.0</span> kg</label>
             <input type="range" id="mass-slider" min="0.5" max="10" step="0.5" value="2.0">
         </div>
@@ -325,6 +341,7 @@
     <script src="forces/applied.js"></script>
     <script src="forces/spring.js"></script>
     <script src="forces/tension.js"></script>
+    <script src="forces/wind.js"></script>
     <script src="trayui.js"></script>
     <script src="inspector.js"></script>
     <script src="solver.js"></script>

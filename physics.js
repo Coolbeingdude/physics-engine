@@ -192,6 +192,11 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       obj.force.y += m * gravityAcc;
     }
 
+    // 1.5 Apply Wind Forces
+    if (typeof applyWindToAll === 'function') {
+      applyWindToAll(allDynamic, 1.0);
+    }
+
     // 2. Solve Spring Hooke's Law Forces
     for (let sp of springs) {
       if (!sp) continue;
@@ -230,108 +235,8 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
       }
     }
 
-    // 2.5 Solve String & Pulley Rope Tension Forces
-    for (let str of strings) {
-      if (!str) continue;
-      const nodeA = str.nodeA?.body || str.nodeA;
-      const nodeB = str.nodeB?.body || str.nodeB;
-      const posA = nodeA?.pos || nodeA;
-      const posB = nodeB?.pos || nodeB;
-      if (!posA || !posB) continue;
-
-      const velA = nodeA.vel || { x: 0, y: 0 };
-      const velB = nodeB.vel || { x: 0, y: 0 };
-      const restLen = str.length || str.restLength || 2.0;
-      const stiffness = str.stiffness || 350;        
-      const damping = str.damping || 0.2;
-
-      const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
-      const pulPos = pulley ? (pulley.pos || pulley) : null;
-
-      if (typeof getStringTension === 'function') {
-        const tensionResult = getStringTension(posA, posB, velA, velB, restLen, stiffness, damping, pulPos);
-
-        if (nodeA && !nodeA.isAnchored && !nodeA.isDragging && nodeA.force && tensionResult?.f1) {
-          nodeA.force.x += tensionResult.f1.x;
-          nodeA.force.y += tensionResult.f1.y;
-        }
-        if (nodeB && !nodeB.isAnchored && !nodeB.isDragging && nodeB.force && tensionResult?.f2) {
-          nodeB.force.x += tensionResult.f2.x;
-          nodeB.force.y += tensionResult.f2.y;
-        }
-      }
-    }
-
-    // 2.7 Position Correction
-    for (let str of strings) {
-      if (!str) continue;
-      const nodeA = str.nodeA?.body || str.nodeA;
-      const nodeB = str.nodeB?.body || str.nodeB;
-      const posA = nodeA?.pos;
-      const posB = nodeB?.pos;
-      if (!posA || !posB) continue;
-
-      const restLen = str.length || str.restLength || 2.0;
-      const pulley = str.pulley || (Array.isArray(str.pulleys) ? str.pulleys[0] : null);
-      const pulPos = pulley ? (pulley.pos || pulley) : null;
-
-      let currentLen = 0, d1x = 0, d1y = 0, len1 = 0, d2x = 0, d2y = 0, len2 = 0;
-
-      if (pulPos) {
-        d1x = pulPos.x - posA.x;
-        d1y = pulPos.y - posA.y;
-        len1 = Math.hypot(d1x, d1y) || 0.0001;
-
-        d2x = posB.x - pulPos.x;
-        d2y = posB.y - pulPos.y;
-        len2 = Math.hypot(d2x, d2y) || 0.0001;
-
-        currentLen = len1 + len2;
-      } else {
-        d1x = posB.x - posA.x;
-        d1y = posB.y - posA.y;
-        currentLen = Math.hypot(d1x, d1y) || 0.0001;
-      }
-
-      if (currentLen > restLen) {
-        let error = currentLen - restLen;
-        error = Math.min(error, 5.0); 
-
-        const invMassA = (!nodeA.isAnchored && !nodeA.isDragging) ? (1 / (nodeA.mass || 1)) : 0;
-        const invMassB = (!nodeB.isAnchored && !nodeB.isDragging) ? (1 / (nodeB.mass || 1)) : 0;
-        const totalInvMass = invMassA + invMassB;
-
-        if (totalInvMass > 0) {
-          if (pulPos) {
-            const n1x = d1x / len1;
-            const n1y = d1y / len1;
-            const n2x = d2x / len2;
-            const n2y = d2y / len2;
-
-            if (invMassA > 0) {
-              posA.x += n1x * error * (invMassA / totalInvMass);
-              posA.y += n1y * error * (invMassA / totalInvMass);
-            }
-            if (invMassB > 0) {
-              posB.x -= n2x * error * (invMassB / totalInvMass);
-              posB.y -= n2y * error * (invMassB / totalInvMass);
-            }
-          } else {
-            const nx = d1x / currentLen;
-            const ny = d1y / currentLen;
-
-            if (invMassA > 0) {
-              posA.x += nx * error * (invMassA / totalInvMass);
-              posA.y += ny * error * (invMassA / totalInvMass);
-            }
-            if (invMassB > 0) {
-              posB.x -= nx * error * (invMassB / totalInvMass);
-              posB.y -= ny * error * (invMassB / totalInvMass);
-            }
-          }
-        }
-      }
-    }
+    // 2.5 String constraints are now handled ONLY by solveStringConstraints in solver.js
+    // Removed duplicate tension forces and position corrections to prevent over-constraining
 
     // 3. Euler Integration & Ground Collision
     for (let obj of allDynamic) {
@@ -414,6 +319,11 @@ function stepPhysics(dt, ground, particles = [], springs = [], strings = [], box
           resolveCollision(allColliders[i], allColliders[j]);
         }
       }
+    }
+
+    // 4.5 Solve String & Pulley Constraints
+    if (typeof solveStringConstraints === 'function') {
+      solveStringConstraints(strings, ground?.y);
     }
 
     // 5. Post-Collision Velocity Failsafe

@@ -185,14 +185,14 @@ function solveStringConstraints(strings, globalGroundY = null) {
   if (!Array.isArray(strings)) return;
 
   const DT = 1 / 60;
-  const STIFFNESS = 0.3;
-  const MAX_CORRECTION = 2.0;
+  const STIFFNESS = 0.15;      // Moderate constraint stiffness (only applied once now)
+  const MAX_CORRECTION = 1.0;  // Reasonable correction limit
   const SPRING_K = 1500;
   const MAX_TENSION = 500;
   const SLACK_THRESHOLD = 0.0001;
 
   // --- RESTING & DAMPING CONSTANTS ---
-  const DAMPING = 0.985;           // Damps velocity per tick (pulley friction + air resistance)
+  const DAMPING = 0.99;            // Natural velocity decay (air resistance)
   const SLEEP_THRESHOLD = 0.005;   // Velocities below this clamp to exact 0
   const RESTITUTION = 0.0;         // 0 = perfectly inelastic floor contact (no bounce)
 
@@ -338,7 +338,7 @@ function solveStringConstraints(strings, globalGroundY = null) {
 
     if (sumInvM === 0) continue;
 
-    // Positional Correction
+    // Positional Correction (now the only string constraint applied)
     const correctionMagnitude = Math.min(error * STIFFNESS, MAX_CORRECTION);
     const posImpulse = correctionMagnitude / sumInvM;
 
@@ -351,7 +351,7 @@ function solveStringConstraints(strings, globalGroundY = null) {
       bodyB.pos.y -= lastSeg.ny * posImpulse * invM2;
     }
 
-    // Velocity Impulse
+    // Velocity Impulse (now the only velocity constraint applied)
     const v1 = bodyA.vel.x * firstSeg.nx + bodyA.vel.y * firstSeg.ny;
     const v2 = bodyB.vel.x * lastSeg.nx + bodyB.vel.y * lastSeg.ny;
     const relVel = v1 - v2;
