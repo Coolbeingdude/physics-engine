@@ -37,6 +37,16 @@
         }
         label { margin-bottom: 6px; color: #ddd; }
         input[type="range"], select { cursor: pointer; accent-color: #00adb5; }
+        .numeric-slider-editor {
+            width: 72px;
+            margin-top: 5px;
+            padding: 4px 6px;
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            border-radius: 4px;
+            font-size: 12px;
+        }
         select {
             background: #333;
             color: #fff;
@@ -290,11 +300,15 @@
             <label for="time-scale-slider">Time: <span id="time-scale-val">1.0x</span></label>
             <input type="range" id="time-scale-slider" min="0.1" max="4" step="0.1" value="1">
             <div style="display:flex; gap:4px;">
+                <button id="rewind-tick-btn" title="Rewind one physics tick">- tick</button>
                 <button id="rewind-5-btn" title="Rewind five seconds">-5s</button>
                 <button id="rewind-1-btn" title="Rewind one second">-1s</button>
+                <button id="forward-tick-btn" title="Advance one physics tick">+ tick</button>
                 <button id="forward-1-btn" title="Advance one second">+1s</button>
                 <button id="forward-5-btn" title="Advance five seconds">+5s</button>
             </div>
+            <label for="timeline-slider">Timeline: <span id="timeline-time-val">0.00s</span></label>
+            <input type="range" id="timeline-slider" min="0" max="0" step="1" value="0">
         </div>
         <button id="reset-btn">Clear All</button>
     </div>

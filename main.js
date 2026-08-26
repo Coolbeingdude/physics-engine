@@ -18,6 +18,8 @@ let simulationTime = 0;
 const stateHistory = [];
 const MAX_HISTORY_STATES = 3600; // Keep about 60 seconds at 60 snapshots per second
 let historyCursor = -1;
+let timeOperationRunning = false;
+let timeOperationToken = 0;
 let timelineDebugEnabled = true;
 
 function logTimeline(event, details = {}) {
@@ -154,6 +156,7 @@ function gameLoop(currentTime) {
     stepPhysics(simulationDt, ground, particles, springs, strings, boxes, pulleys);
     simulationTime += simulationDt;
   }
+  updateTimelineControls();
 
   logStringConnectedObjects(strings, 30); // Logs every 30 frames (~0.5s)
 
@@ -608,11 +611,13 @@ window.setTimeScale = function(value) {
 };
 
 window.rewindSimulation = function(seconds = 1) {
+  timeOperationToken++;
+  timeOperationRunning = false;
   isSimulationPaused = true;
   const previousTime = simulationTime;
   const targetTime = simulationTime - Math.max(0, seconds);
   let targetIndex = historyCursor;
-  while (targetIndex > 0 && stateHistory[targetIndex].time > targetTime) {
+  while (targetIndex > 0 && stateHistory[targetIndex].time >= targetTime) {
     targetIndex--;
   }
   if (stateHistory[targetIndex] && targetIndex < historyCursor) {
@@ -639,16 +644,71 @@ window.stepSimulation = function(seconds = 1) {
   isSimulationPaused = true;
   const previousTime = simulationTime;
   const steps = Math.max(1, Math.round(Math.min(seconds, 10) * 60));
-  for (let step = 0; step < steps; step++) {
-    captureSimulationState();
-    stepPhysics(1 / 60, ground, particles, springs, strings, boxes, pulleys);
-    simulationTime += 1 / 60;
-  }
-  render();
-  logTimeline('stepped-forward', { requestedSeconds: seconds, steps, previousTime, newTime: simulationTime });
+  if (timeOperationRunning) return;
+  timeOperationRunning = true;
+  const operationToken = ++timeOperationToken;
+  let completedSteps = 0;
+  const runChunk = () => {
+    if (operationToken !== timeOperationToken) return;
+    const chunkSize = Math.min(10, steps - completedSteps);
+    for (let step = 0; step < chunkSize; step++) {
+      captureSimulationState();
+      stepPhysics(1 / 60, ground, particles, springs, strings, boxes, pulleys);
+      simulationTime += 1 / 60;
+    }
+    completedSteps += chunkSize;
+    render();
+    if (completedSteps < steps) {
+      requestAnimationFrame(runChunk);
+      return;
+    }
+    timeOperationRunning = false;
+    logTimeline('stepped-forward', { requestedSeconds: seconds, steps, previousTime, newTime: simulationTime });
+  };
+  runChunk();
 };
 
+window.stepSimulationTick = function(direction) {
+  if (direction < 0) window.rewindSimulation(1 / 60);
+  else window.stepSimulation(1 / 60);
+};
+
+window.seekTimeline = function(index) {
+  timeOperationToken++;
+  timeOperationRunning = false;
+  const targetIndex = Math.max(0, Math.min(Math.round(Number(index) || 0), stateHistory.length - 1));
+  if (!stateHistory[targetIndex]) return;
+  isSimulationPaused = true;
+  historyCursor = targetIndex;
+  restoreSimulationState(stateHistory[targetIndex]);
+  logTimeline('scrubbed', { restoredIndex: targetIndex, restoredTime: simulationTime });
+  render();
+};
+
+window.seekTimelineTime = function(seconds) {
+  const requestedTime = Math.max(0, Number(seconds) || 0);
+  let targetIndex = 0;
+  for (let index = 0; index < stateHistory.length; index++) {
+    if (stateHistory[index].time > requestedTime) break;
+    targetIndex = index;
+  }
+  window.seekTimeline(targetIndex);
+};
+
+function updateTimelineControls() {
+  const slider = document.getElementById('timeline-slider');
+  const value = document.getElementById('timeline-time-val');
+  if (!slider) return;
+  slider.max = Math.max(0, stateHistory.length - 1);
+  slider.value = Math.max(0, historyCursor);
+  if (value) value.textContent = `${simulationTime.toFixed(2)}s`;
+  const secondsEditor = document.getElementById('timeline-seconds-editor');
+  if (secondsEditor && document.activeElement !== secondsEditor) secondsEditor.value = simulationTime.toFixed(2);
+}
+
 window.clearSimulationHistory = function() {
+  timeOperationToken++;
+  timeOperationRunning = false;
   stateHistory.length = 0;
   historyCursor = -1;
   simulationTime = 0;

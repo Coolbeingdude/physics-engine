@@ -509,6 +509,52 @@ function setupEnvironmentControls() {
   frictionSlider?.addEventListener('input', () => { frictionValue.textContent = Number(frictionSlider.value).toFixed(2); });
 
   updateForceMagnitude();
+  setupNumericSliderEditors();
+}
+
+function setupNumericSliderEditors() {
+  const sliderIds = [
+    'force-slider', 'gravity-slider', 'wind-x-slider', 'wind-y-slider',
+    'air-resistance-slider', 'viscosity-slider', 'mass-slider',
+    'stiffness-slider', 'friction-slider', 'time-scale-slider'
+  ];
+
+  for (const sliderId of sliderIds) {
+    const slider = document.getElementById(sliderId);
+    if (!slider || slider.nextElementSibling?.classList.contains('numeric-slider-editor')) continue;
+    const editor = document.createElement('input');
+    editor.type = 'number';
+    editor.className = 'numeric-slider-editor';
+    editor.min = slider.min;
+    editor.max = slider.max;
+    editor.step = slider.step;
+    editor.value = slider.value;
+    editor.setAttribute('aria-label', `${sliderId} numeric value`);
+    slider.insertAdjacentElement('afterend', editor);
+    slider.addEventListener('input', () => { editor.value = slider.value; });
+    editor.addEventListener('change', () => {
+      const value = Math.max(Number(editor.min), Math.min(Number(editor.max), Number(editor.value)));
+      editor.value = Number.isFinite(value) ? value : slider.value;
+      slider.value = editor.value;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  const timelineSlider = document.getElementById('timeline-slider');
+  if (timelineSlider && !document.getElementById('timeline-seconds-editor')) {
+    const editor = document.createElement('input');
+    editor.type = 'number';
+    editor.id = 'timeline-seconds-editor';
+    editor.className = 'numeric-slider-editor';
+    editor.min = '0';
+    editor.step = '0.01';
+    editor.value = '0';
+    editor.setAttribute('aria-label', 'Timeline seconds');
+    timelineSlider.insertAdjacentElement('afterend', editor);
+    editor.addEventListener('change', () => {
+      if (typeof window.seekTimelineTime === 'function') window.seekTimelineTime(editor.value);
+    });
+  }
 }
 
 function drawFbdArrow(context, centerX, centerY, vector, color, label, scale, labelOffset = 0) {
@@ -779,7 +825,44 @@ document.getElementById('pause-btn')?.addEventListener('click', () => {
 document.getElementById('time-scale-slider')?.addEventListener('input', (event) => {
   if (typeof window.setTimeScale === 'function') window.setTimeScale(event.target.value);
 });
-document.getElementById('rewind-1-btn')?.addEventListener('click', () => window.rewindSimulation(1));
-document.getElementById('rewind-5-btn')?.addEventListener('click', () => window.rewindSimulation(5));
-document.getElementById('forward-1-btn')?.addEventListener('click', () => window.stepSimulation(1));
-document.getElementById('forward-5-btn')?.addEventListener('click', () => window.stepSimulation(5));
+
+function bindHeldTimeButton(id, action) {
+  const button = document.getElementById(id);
+  if (!button) return;
+  let timeoutId = null;
+  let intervalId = null;
+  let repeated = false;
+  const stop = () => {
+    clearTimeout(timeoutId);
+    clearInterval(intervalId);
+    timeoutId = null;
+    intervalId = null;
+  };
+  button.addEventListener('pointerdown', () => {
+    repeated = false;
+    timeoutId = setTimeout(() => {
+      repeated = true;
+      action();
+      intervalId = setInterval(action, 120);
+    }, 350);
+  });
+  button.addEventListener('pointerup', stop);
+  button.addEventListener('pointerleave', stop);
+  button.addEventListener('pointercancel', stop);
+  button.addEventListener('click', (event) => {
+    if (repeated) {
+      repeated = false;
+      event.preventDefault();
+      return;
+    }
+    action();
+  });
+}
+
+bindHeldTimeButton('rewind-5-btn', () => window.rewindSimulation(5));
+bindHeldTimeButton('rewind-1-btn', () => window.rewindSimulation(1));
+bindHeldTimeButton('forward-1-btn', () => window.stepSimulation(1));
+bindHeldTimeButton('forward-5-btn', () => window.stepSimulation(5));
+bindHeldTimeButton('rewind-tick-btn', () => window.stepSimulationTick(-1));
+bindHeldTimeButton('forward-tick-btn', () => window.stepSimulationTick(1));
+document.getElementById('timeline-slider')?.addEventListener('input', (event) => window.seekTimeline(event.target.value));
